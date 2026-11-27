@@ -36,7 +36,7 @@ const DB = {
 const REC_KEY = "jlpt-rec-v1";
 const lvMap = v => ({N5:v(),N4:v(),N3:v(),N2:v(),N1:v()});
 const emptyRec = () => ({learned:lvMap(() => []), wrong:[], learnedKo:lvMap(() => []), wrongKo:[], learnedTest:lvMap(() => []), wrongTest:[], bookPos:lvMap(() => 0), memo:{},
-                         mode:"book", ok:0, total:0, days:{}, lastLevel:"N5"});
+                         mode:"book", ok:0, total:0, days:{}, lastLevel:"N5", gram:{}, gramOk:{}});
 let REC = emptyRec();
 function loadRec(d){
   const e = emptyRec(), r = Object.assign(e, d || {});
@@ -45,6 +45,8 @@ function loadRec(d){
   if (!r.memo || typeof r.memo !== "object") r.memo = {};       // 단어장 「외웠어요」: id → {t: 마지막 확인 시각, s: 복습 단계}
   Object.keys(r.memo).forEach(k => { if (typeof r.memo[k] === "number") r.memo[k] = {t: r.memo[k], s: 0}; });
   r.hideMemo = !!r.hideMemo;
+  if (!r.gram || typeof r.gram !== "object") r.gram = {};
+  if (!r.gramOk || typeof r.gramOk !== "object") r.gramOk = {};   // 문법: "N1.form" → 맞힌 문제 번호들        // 문법: "N1.form" → {ok, total, at}
   return r;
 }
 try { REC = loadRec(JSON.parse(localStorage.getItem(REC_KEY) || "{}")); } catch(e) {}
@@ -76,8 +78,9 @@ addEventListener("orientationchange", () => setTimeout(applyMode, 200));
 /* ================= 탭 / 화면 전환 ================= */
 const STUDY_VIEWS = ["mainView", "homeView", "secView"];      // 하단 「학습」 탭에 속하는 화면
 function show(view){
-  ["setupView","mainView","homeView","secView","noteView","statsView","quizView"].forEach(v => $(v).classList.toggle("active", v === view));
-  $("screen").classList.toggle("in-quiz", view === "quizView" || view === "setupView");
+  ["setupView","mainView","homeView","secView","noteView","statsView","quizView","gramView"].forEach(v => $(v).classList.toggle("active", v === view));
+  $("screen").classList.toggle("in-quiz", view === "quizView" || view === "setupView" || view === "gramView");
+  if (view === "gramView") return;
   $("tabbar").style.display = view === "setupView" || view === "mainView" ? "none" : "";   // 처음 화면에서는 하단 탭 숨김
   if (view === "quizView" || view === "setupView") return requestAnimationFrame(() => { resizeCanvas(); if (S.phase === "answer") fitFront(); });
   S.tab = view;
@@ -94,8 +97,20 @@ $("fileWords").onchange = async e => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f) return;
   const msg = $("setupMsg"); msg.className = "setup-msg"; msg.textContent = "불러오는 중…";
+  const forGram = S.pickFor === "grammar"; S.pickFor = null;
+  const gmsg = document.getElementById("gImportMsg"), out = forGram && gmsg ? gmsg : msg;
+  if (out !== msg){ out.className = "setup-msg"; out.textContent = "불러오는 중…"; }
   try {
     const data = JSON.parse(await f.text());
+    if (data && data.type === "vocabox-grammar"){                 // 문법 문제 파일
+      const n = grammarCount(data);
+      if (!n) throw new Error("형식");
+      await DB.set("grammar", data); useGrammar(data);
+      out.className = "setup-msg"; out.textContent = `문법 ${n.toLocaleString()}문제를 저장했어요`;
+      setTimeout(() => S.words.length ? openGrammar() : show("setupView"), 600);
+      return;
+    }
+    if (forGram) throw new Error("문법 아님");
     const words = Array.isArray(data) ? data : data.words;
     if (!Array.isArray(words) || !words.length || !words[0].word || !words[0].meaning_ko) throw new Error("형식");
     await DB.set("words", words);
@@ -104,8 +119,9 @@ $("fileWords").onchange = async e => {
     msg.textContent = `${S.words.length.toLocaleString()}개 단어를 저장했어요`;
     setTimeout(() => show("mainView"), 500);
   } catch(err){
-    msg.className = "setup-msg err";
-    msg.textContent = "단어 파일을 읽지 못했어요. words_personal.json 파일인지 확인해 주세요.";
+    out.className = "setup-msg err";
+    out.textContent = forGram ? "문법 파일을 읽지 못했어요. grammar.json 파일인지 확인해 주세요."
+                              : "단어 파일을 읽지 못했어요. words_personal.json 파일인지 확인해 주세요.";
   }
 };
 
@@ -155,9 +171,9 @@ const AREAS = {
            ["即時応答","즉시 응답","짧은 말을 듣고 바로 알맞은 대답 고르기"],["統合理解","통합 이해","여러 정보를 비교하며 듣기 (N2·N1)"]]},
   vocab:  {ko:"단어", jp:"語彙", c:"#2F5BEA", cd:"#1E44C4", cs:"#E3EAFF", ready:true,
     desc:"단어장 · 일본어 쓰기 · 뜻 쓰기 · 시험"},
-  grammar:{ko:"문법", jp:"文法", c:"#17B07A", cd:"#0B7D55", cs:"#DBF6EA", ready:false,
+  grammar:{ko:"문법", jp:"文法", c:"#17B07A", cd:"#0B7D55", cs:"#DBF6EA", ready:true,
     desc:"문형을 익히고 문장을 완성해요",
-    intro:"레벨별 문형을 예문과 함께 익히고, 시험 형식으로 확인해요.",
+    intro:"실제 시험과 같은 세 가지 형식으로 문형을 연습해요. 풀고 나면 해석과 해설이 나와요.",
     types:[["文法形式の判断","문법 형식 판단","문장에 맞는 문형 고르기"],["文の組み立て","문장 만들기","단어를 순서대로 놓아 문장 완성하기 (★ 위치)"],
            ["文章の文法","글의 문법","글의 흐름에 맞는 표현 고르기"]]},
   read:   {ko:"독해", jp:"読解", c:"#8B5CF6", cd:"#6A3FD6", cs:"#EEE6FF", ready:false,
@@ -176,6 +192,7 @@ function renderMain(){
   $("areas").querySelectorAll(".area").forEach(b => b.onclick = () => b.dataset.a === "vocab" ? show("homeView") : openArea(b.dataset.a));
 }
 function openArea(k){
+  if (k === "grammar") return openGrammar();
   const a = AREAS[k]; S.area = k;
   $("secView").innerHTML = `
     <div class="page-head"><button class="ph-back" id="secBack" aria-label="처음 화면으로">${BACK}</button>
@@ -190,6 +207,182 @@ function openArea(k){
   show("secView"); $("secView").scrollTop = 0;
 }
 $("vocabBack").onclick = () => show("mainView");
+
+/* ================= 문법 (文法形式の判断 · 文の組み立て · 文章の文法) ================= */
+const GRAM_KEYS = ["form", "build", "text"];
+const GRAM_TYPES = {
+  form:  {jp:"文法形式の判断", ko:"문법 형식 판단", ins:"（　　）에 들어갈 가장 알맞은 것을 고르세요."},
+  build: {jp:"文の組み立て",   ko:"문장 만들기",   ins:"조각을 눌러 알맞은 문장이 되도록 순서대로 놓으세요. 네 조각의 순서가 모두 맞아야 정답이에요."},
+  text:  {jp:"文章の文法",     ko:"글의 문법",     ins:"글의 흐름에 맞게 빈칸에 들어갈 가장 알맞은 것을 고르세요."}
+};
+// 문법 문제는 앱에 들어 있지 않고, 「문법 파일 불러오기」로 받은 grammar.json을 이 기기(IndexedDB)에만 저장해 씁니다
+function useGrammar(d){ window.GRAMMAR = (d && d.levels) || {}; }
+function grammarCount(d){ let n = 0; Object.values((d && d.levels) || {}).forEach(g => { if (!g) return;
+  n += (g.form || []).length + (g.build || []).length + (g.text || []).reduce((a, t) => a + ((t && t.q) || []).length, 0); }); return n; }
+function pickGrammarFile(){ S.pickFor = "grammar"; $("fileWords").click(); }
+const gramData = (lv, t) => ((window.GRAMMAR || {})[lv] || {})[t] || [];
+const gramCount = (lv, t) => t === "text" ? gramData(lv, t).reduce((n, x) => n + x.q.length, 0) : gramData(lv, t).length;
+const gramReady = lv => GRAM_KEYS.some(t => gramCount(lv, t));
+const STAR = '<svg viewBox="0 0 24 24"><path d="M12 2.8l2.7 6 6.5.6-4.9 4.3 1.5 6.4L12 16.8l-5.8 3.3 1.5-6.4-4.9-4.3 6.5-.6z" fill="currentColor"/></svg>';
+
+function openGrammar(lv){
+  const a = AREAS.grammar; S.area = "grammar";
+  if (!LEVELS.some(gramReady)){
+    $("secView").innerHTML = `
+      <div class="page-head"><button class="ph-back" id="secBack" aria-label="처음 화면으로">${BACK}</button>
+        <div class="ph-t"><span class="ph-jp">${a.jp}</span><h1>${a.ko}</h1></div></div>
+      <p class="sv-desc">${a.intro}</p>
+      <div class="g-import"><b>문법 문제 파일을 불러와 주세요</b>
+        <p>grammar.json 파일을 「파일」 앱에 저장해 두고 아래 버튼으로 고르면 돼요. 문제는 이 기기 안에만 저장되고, 다음부터는 바로 시작해요.</p>
+        <button class="btn primary" id="gImport">문법 파일 불러오기</button><div class="setup-msg" id="gImportMsg"></div></div>`;
+    $("secBack").onclick = () => show("mainView");
+    $("gImport").onclick = pickGrammarFile;
+    return show("secView");
+  }
+  lv = lv || (gramReady(REC.gramLv) ? REC.gramLv : LEVELS.slice().reverse().find(gramReady) || "N1");
+  if (REC.gramLv !== lv){ REC.gramLv = lv; saveRec(); }
+  $("secView").innerHTML = `
+    <div class="page-head"><button class="ph-back" id="secBack" aria-label="처음 화면으로">${BACK}</button>
+      <div class="ph-t"><span class="ph-jp">${a.jp}</span><h1>${a.ko}</h1></div></div>
+    <p class="sv-desc">${a.intro}</p>
+    <div class="sv-lv g-lv">${LEVELS.map(l => `<button type="button" data-lv="${l}" class="${l === lv ? "on" : ""}" ${gramReady(l) ? "" : "disabled"}
+      style="--p:${LV[l].p}; --d:${LV[l].d}"><b>${l}</b>${gramReady(l) ? "" : "<small>준비 중</small>"}</button>`).join("")}</div>
+    <div class="sv-h">문제 유형</div>
+    <div class="types" style="--cs:${a.cs}; --cd:${a.cd}">${GRAM_KEYS.map((t, i) => { const T = a.types[i], n = gramCount(lv, t), r = REC.gram[lv + "." + t];
+      return `<button type="button" class="type g-type" data-t="${t}" ${n ? "" : "disabled"}><span class="no">${i + 1}</span>
+        <div class="tx"><i>${T[0]}</i><b>${T[1]}</b><span>${T[2]}</span></div>
+        ${n ? `<span class="g-meta"><b>${n}문제</b><em>맞힘 ${gramSolved(lv, t).size}${r ? ` · 최근 ${r.ok}/${r.total}` : ""}</em></span><span class="g-go">${GO}</span>` : `<span class="soon">준비 중</span>`}</button>`; }).join("")}</div>`;
+  $("secBack").onclick = () => show("mainView");
+  $("secView").querySelectorAll(".g-lv button").forEach(b => b.onclick = () => openGrammar(b.dataset.lv));
+  $("secView").querySelectorAll(".g-type").forEach(b => b.onclick = () => startGram(lv, b.dataset.t));
+  show("secView");
+}
+
+let G = null;
+/* 한 번에 푸는 양: 문법 형식·문장 만들기 20문제, 글의 문법 2편(10문제). 아직 못 맞힌 문제부터 */
+const GRAM_SET = 20, GRAM_PASSAGES = 2;
+const gKey = (lv, t) => lv + "." + t, gItemKey = it => it.pi != null ? it.pi + "-" + it.qi : String(it.i);
+const gramSolved = (lv, t) => new Set(REC.gramOk[gKey(lv, t)] || []);
+function startGram(lv, t, only){
+  let list; const ok = gramSolved(lv, t);
+  const pick = (all, isDone) => shuffle(all.filter(x => !isDone(x))).concat(shuffle(all.filter(isDone)));
+  if (only) list = only.slice();
+  else if (t === "text"){
+    const ps = pick(gramData(lv, t).map((_, pi) => pi), pi => gramData(lv, t)[pi].q.every((_, qi) => ok.has(pi + "-" + qi))).slice(0, GRAM_PASSAGES);
+    list = ps.flatMap(pi => gramData(lv, t)[pi].q.map((_, qi) => ({pi, qi})));
+  } else list = pick(gramData(lv, t).map((_, i) => i), i => ok.has(String(i))).slice(0, GRAM_SET).map(i => ({i}));
+  G = {lv, t, list, n: 0, ok: 0, wrong: [], retry: !!only};
+  gramItem(); show("gramView"); $("gBody").scrollTop = 0;
+}
+function gramItem(){
+  const it = G.list[G.n];
+  G.done = false; G.picked = -1; G.okOrder = false; G.ord = shuffle([0, 1, 2, 3]);      // 보기 순서는 매번 섞음
+  if (G.t === "build"){ const q = gramData(G.lv, "build")[it.i]; G.shuf = shuffle([0, 1, 2, 3]); G.slots = [-1, -1, -1, -1]; G.q = q; }
+  else if (G.t === "text"){ G.passage = gramData(G.lv, "text")[it.pi]; G.q = G.passage.q[it.qi]; G.qi = it.qi; }
+  else G.q = gramData(G.lv, "form")[it.i];
+  gramRender();
+}
+const RUBY_LV = ["N5", "N4", "N3"];                       // 실제 시험처럼 N3 이하만 후리가나
+const rb = t => esc(t).replace(/\{([^{}|]+)\|([^{}]+)\}/g, (m, k, r) => RUBY_LV.includes(G.lv) ? `<ruby>${k}<rt>${r}</rt></ruby>` : k);
+const nl = t => rb(t).replace(/\n/g, "<br>");
+function gramRender(){
+  const T = GRAM_TYPES[G.t], q = G.q, done = G.done, body = $("gBody");
+  $("gTitle").textContent = `${G.lv} · ${T.ko}`;
+  $("gTally").innerHTML = `<span>${G.n + 1}<small> / ${G.list.length}</small></span>`;
+  $("gBar").style.width = ((G.n + (done ? 1 : 0)) / G.list.length * 100) + "%";
+  body.className = "g-body g-" + G.t;
+  const head = `<span class="hole"></span><span class="chip">${G.lv}</span><div class="q-type"><b>${T.jp}</b><span>${T.ko}</span></div>`;
+  let left = "", right = "";
+  if (G.t === "form"){
+    const sent = done ? nl(q.s).replace("（　　）", `<u>${rb(q.o[q.a])}</u>`) : nl(q.s).replace("（　　）", '<span class="blank">（　　）</span>');
+    left = `<div class="q-card g-card">${head}<p class="g-ins">${T.ins}</p><p class="q-sent g-sent">${sent}</p>${done ? `<p class="g-ko">${esc(q.ko)}</p>` : ""}</div>`;
+    right = optsHTML(q.o, q.a);
+  } else if (G.t === "text"){
+    const P = G.passage;
+    const gap = (m, k) => { k = +k; const qq = P.q[k - 1];
+      if (k - 1 < G.qi || (k - 1 === G.qi && done)) return `<span class="g-gap fill" data-k="${k}"><i>${k}</i>${rb(qq.o[qq.a])}</span>`;
+      return `<span class="g-gap ${k - 1 === G.qi ? "cur" : ""}" data-k="${k}"><i>${k}</i></span>`; };
+    const paras = rb(P.body).replace(/\{(\d)\}/g, gap).split("\n").map(x => `<p>${x}</p>`).join("");
+    left = `<div class="q-card g-card g-passage">${head}<p class="g-ins">${T.ins}</p><p class="g-intro">${rb(P.intro)}</p><h3>${rb(P.title)}</h3><div class="g-article">${paras}</div>
+      ${done && G.qi === P.q.length - 1 ? `<p class="g-ko">${esc(P.ko)}</p>` : ""}</div>`;
+    right = `<div class="g-which"><span class="g-gap cur"><i>${G.qi + 1}</i></span>에 들어갈 표현</div>` + optsHTML(q.o, q.a, true);
+  } else {
+    const piece = k => rb(q.p[k]);
+    const slot = (k, pos) => { const star = pos === q.star;
+      if (done){ const okSlot = G.okOrder ? true : k === pos;        // 내가 놓은 순서를 그대로 보여 주고 자리마다 맞음/틀림 표시
+        return `<span class="g-slot fill${star ? " star" : ""} ${okSlot ? "right" : "wrong"}">${star ? `<em>${STAR}</em>` : ""}${piece(k)}</span>`; }
+      return `<span class="g-slot${k >= 0 ? " fill" : ""}${star ? " star" : ""}" data-pos="${pos}" role="button">${star ? `<em>${STAR}</em>` : ""}${k >= 0 ? piece(k) : ""}</span>`; };
+    const sent = `${nl(q.pre)}${G.slots.map((k, pos) => slot(k, pos)).join("")}${nl(q.post)}`;
+    left = `<div class="q-card g-card">${head}<p class="g-ins">${T.ins}</p><p class="q-sent g-sent g-build">${sent}</p>${done ? `<p class="g-ko">${esc(q.ko)}</p>` : ""}</div>`;
+    if (!done){
+      right = `<div class="g-pieces">${G.shuf.map((k, i) => `<button type="button" class="opt g-piece${G.slots.includes(k) ? " used" : ""}" data-k="${k}"><span class="no">${i + 1}</span><span class="tx"><span class="w">${piece(k)}</span></span></button>`).join("")}</div>
+        <button class="btn primary g-check" id="gCheck" ${G.slots.includes(-1) ? "disabled" : ""}>확인</button>`;
+    } else {
+      const num = k => G.shuf.indexOf(k) + 1, ok = G.okOrder;
+      const order = (ok ? G.slots : [0, 1, 2, 3]).map(k => `<i class="${k === q.star ? "st" : ""}">${num(k)}</i>`).join('<span class="ar">›</span>');
+      const full = `${nl(q.pre)}${[0, 1, 2, 3].map(k => `<u class="${k === q.star ? "st" : ""}">${piece(k)}</u>`).join("")}${nl(q.post)}`;
+      right = `<div class="g-order ${ok ? "ok" : "ng"}"><div class="go-h"><b>${ok ? "정답이에요" : "정답 순서"}</b><span class="go-n">${order}</span></div>
+        ${ok ? "" : `<p class="go-s">${full}</p>`}</div>`;
+    }
+  }
+  if (done){
+    const last = G.n === G.list.length - 1;
+    right += `<div class="g-exp"><b>해설</b><p>${esc(q.e)}</p></div><button class="btn primary g-next" id="gNext">${last ? "결과 보기" : "다음 문제"}</button>`;
+  }
+  body.innerHTML = `<div class="g-left">${left}</div><div class="g-right">${right}</div>`;
+  // 이벤트
+  body.querySelectorAll(".g-opts .opt").forEach(b => b.onclick = () => gramAnswer(+b.dataset.i));
+  body.querySelectorAll(".g-piece").forEach(b => b.onclick = () => { const k = +b.dataset.k;
+    if (G.slots.includes(k)) G.slots[G.slots.indexOf(k)] = -1; else { const e = G.slots.indexOf(-1); if (e >= 0) G.slots[e] = k; }
+    gramRender(); });
+  body.querySelectorAll(".g-slot[data-pos]").forEach(s => s.onclick = () => { const p = +s.dataset.pos; if (G.slots[p] >= 0){ G.slots[p] = -1; gramRender(); } });
+  if ($("gCheck")) $("gCheck").onclick = () => {          // 네 조각의 순서가 모두 맞아야 정답(다른 정답 순서가 있으면 alt)
+    G.okOrder = [[0, 1, 2, 3], ...(q.alt || [])].some(o => o.every((k, i) => G.slots[i] === k));
+    gramAnswer(G.okOrder ? 1 : 0); };
+  if ($("gNext")) $("gNext").onclick = gramNext;
+  if (G.t === "text"){ const c = body.querySelector(".g-article .g-gap[data-k='" + (G.qi + 1) + "']");
+    if (c) requestAnimationFrame(() => { const box = body.querySelector(".g-left"); if (!box || !c.isConnected) return; const y = c.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      box.scrollTo({top: Math.max(0, box.scrollTop + y - box.clientHeight * .4), behavior: "smooth"}); }); }
+  if (done && S.mode === "vertical" && G.t !== "text") requestAnimationFrame(() => body.scrollTo({top: body.scrollHeight, behavior: "smooth"}));
+  if (done && G.t === "text") requestAnimationFrame(() => { const r = body.querySelector(".g-right"); if (r) r.scrollTo({top: r.scrollHeight, behavior: "smooth"}); });
+}
+function optsHTML(o, a, sent){
+  return `<div class="q-opts g-opts${sent ? " sent-opts" : ""}">${G.ord.map((k, i) => { const cls = !G.done ? "" : k === a ? "right" : i === G.picked ? "wrong" : "dim";
+    return `<button type="button" class="opt ${cls}" data-i="${i}" ${G.done ? "disabled" : ""}><span class="no">${i + 1}</span><span class="tx"><span class="w">${rb(o[k])}</span></span></button>`; }).join("")}</div>`;
+}
+function gramAnswer(i){
+  if (G.done) return;
+  const q = G.q, right = G.t === "build" ? i === 1 : G.ord[i] === q.a;
+  G.done = true; G.picked = i;
+  if (right){ G.ok++; const k = gKey(G.lv, G.t), ik = gItemKey(G.list[G.n]);
+    REC.gramOk[k] = REC.gramOk[k] || []; if (!REC.gramOk[k].includes(ik)) REC.gramOk[k].push(ik); }
+  else G.wrong.push(G.list[G.n]);
+  const d = today(); REC.days[d] = (REC.days[d] || 0) + 1; REC.total++; if (right) REC.ok++; saveRec();
+  gramRender();
+}
+function gramNext(){
+  if (G.n < G.list.length - 1){ G.n++; gramItem(); $("gBody").scrollTop = 0; return; }
+  if (!G.retry) REC.gram[G.lv + "." + G.t] = {ok: G.ok, total: G.list.length, at: Date.now()};
+  saveRec(); gramResult();
+}
+function gramResult(){
+  const total = G.list.length, T = GRAM_TYPES[G.t];
+  $("gBar").style.width = "100%"; $("gTally").innerHTML = "";
+  const line = it => { if (G.t === "text"){ const P = gramData(G.lv, "text")[it.pi]; return `${rb(P.title)} <i>(${it.qi + 1})</i>`; }
+    const q = gramData(G.lv, G.t)[it.i]; return G.t === "build" ? nl(q.pre + q.p.join("") + q.post) : nl(q.s).replace("（　　）", `<u>${rb(q.o[q.a])}</u>`); };
+  $("gBody").className = "g-body g-done";
+  $("gBody").innerHTML = `<div class="g-result">
+      <div class="g-score"><span>${T.jp}</span><b>${G.ok}<small> / ${total}</small></b><p>${G.ok === total ? "전부 맞혔어요" : `${total - G.ok}문제를 틀렸어요`}</p></div>
+      ${G.wrong.length ? `<h3>틀린 문제</h3><ul class="g-wrong">${G.wrong.map(it => `<li>${line(it)}</li>`).join("")}</ul>` : ""}
+      <div class="g-acts">${G.wrong.length ? `<button class="btn primary" id="gRetry">틀린 문제만 다시 풀기</button>` : ""}
+        <button class="btn ${G.wrong.length ? "ghost" : "primary"}" id="gAgain">다음 문제 풀기</button>
+        <button class="btn ghost" id="gHome">유형 고르기</button></div></div>`;
+  if ($("gRetry")) $("gRetry").onclick = () => startGram(G.lv, G.t, G.wrong);
+  $("gAgain").onclick = () => startGram(G.lv, G.t);
+  $("gHome").onclick = () => openGrammar(G.lv);
+}
+$("gBack").onclick = () => openGrammar(G ? G.lv : undefined);
+
 
 /* ================= 오답노트 (일본어 쓰기 / 뜻 쓰기 따로) ================= */
 const wrongWords = (qm = "jp") => REC[wrongKey(qm)].map(id => S.byId[id]).filter(Boolean);
@@ -245,12 +438,13 @@ function renderStats(){
         <button class="btn ghost" id="bkSave">학습 기록 백업</button>
         <button class="btn ghost" id="bkLoad">백업 불러오기</button>
       </div>
-      <div class="data-row"><button class="btn ghost" id="wordsReload">단어 파일 다시 불러오기</button></div>
-      <p class="data-note">단어와 학습 기록은 이 iPhone 안에만 저장돼요. 홈 화면에서 앱을 삭제하면 함께 지워지니, 가끔 백업해 두세요.</p>
+      <div class="data-row"><button class="btn ghost" id="wordsReload">단어 파일 다시 불러오기</button><button class="btn ghost" id="gramReload">문법 파일 불러오기</button></div>
+      <p class="data-note">단어·문법 문제와 학습 기록은 이 iPhone 안에만 저장돼요. 홈 화면에서 앱을 삭제하면 함께 지워지니, 가끔 백업해 두세요.</p>
     </div>`;
   $("bkSave").onclick = saveBackup;
   $("bkLoad").onclick = () => $("fileBackup").click();
   $("wordsReload").onclick = () => { $("setupMsg").textContent = ""; show("setupView"); };
+  $("gramReload").onclick = () => { openGrammar(); pickGrammarFile(); };
 }
 async function saveBackup(){
   const blob = new Blob([JSON.stringify({type:"jlpt-tango-backup", date:today(), rec:REC})], {type:"application/json"});
@@ -1067,6 +1261,9 @@ function renderResult(){
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !window.__reloaded){ window.__reloaded = true; location.reload(); } });
     navigator.serviceWorker.register("sw.js", {updateViaCache:"none"}).then(r => r.update()).catch(() => {});
   }
+  let gram = null;
+  try { gram = await DB.get("grammar"); } catch(_) {}
+  if (gram) useGrammar(gram);
   let words = null;
   try { words = await DB.get("words"); } catch(_) {}
   if (words && words.length){ useWords(words); show("mainView"); }

@@ -700,6 +700,130 @@
   .qm-book .flash .memo-tag{display:none !important}
   @media (prefers-reduced-motion:reduce){ .flash.is-memo .cf-memo .ck{animation:none} }
 
+
+  /* ================= 문법 ================= */
+  .g-lv button{flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; height:44px; border:0; border-radius:3px; cursor:pointer;
+    font:inherit; color:var(--d); background:var(--p); box-shadow:0 3px 6px -3px rgba(40,50,70,.25); transition:transform .2s, opacity .2s, box-shadow .2s}
+  .g-lv button b{font-size:15px; font-weight:800}
+  .g-lv button small{font-size:10px; font-weight:600; opacity:.8}
+  .g-lv button:nth-child(odd){transform:rotate(-1.5deg)} .g-lv button:nth-child(even){transform:rotate(1.2deg)}
+  .g-lv button:disabled{opacity:.42; cursor:default; box-shadow:none}
+  .g-lv button.on{transform:translateY(-3px) rotate(-1deg); box-shadow:0 8px 14px -6px rgba(40,50,70,.4)}
+  .g-lv button.on b{text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:3px}
+  .g-type{width:100%; border:0; font:inherit; text-align:left; color:inherit; cursor:pointer; transition:transform .12s}
+  .g-type:not(:disabled):active{transform:scale(.985)}
+  .g-type .g-meta{flex:none; display:flex; flex-direction:column; align-items:flex-end; gap:2px}
+  .g-type .g-meta b{font-size:12.5px; font-weight:700; color:var(--cd)}
+  .g-type .g-meta em{font-style:normal; font-size:11.5px; font-weight:600; color:var(--ink-3)}
+  .g-type .g-go{flex:none; width:18px; height:18px; margin-left:-4px; color:var(--ink-3)}
+  .g-type .g-go svg{width:18px; height:18px}
+
+  .gram-view.active{display:flex}
+  .gram-view .qhead{grid-template-columns:64px 1fr 64px}
+  .gram-view .tally{white-space:nowrap}
+  .g-body{flex:1; min-height:0; display:flex; flex-direction:column; gap:12px; overflow-y:auto; padding:3px; margin:-3px; scrollbar-width:none}
+  .screen .g-body::-webkit-scrollbar, .screen .g-left::-webkit-scrollbar, .screen .g-right::-webkit-scrollbar{display:none}
+  .g-left, .g-right{display:flex; flex-direction:column; gap:10px; scrollbar-width:none}
+  .g-left .g-card{flex:none; overflow:visible; min-height:auto}
+  .g-ins{margin:-6px 0 0; font-size:12.5px; line-height:1.5; color:var(--ink-3); word-break:keep-all}
+  .g-sent{margin:0; font-size:19px}
+  .g-ko{margin:0; padding-top:10px; border-top:1.5px dashed #E1E6EE; font-size:13.5px; line-height:1.55; color:var(--ink-2); word-break:keep-all}
+  .g-opts{flex:none !important; display:flex; flex-direction:column; gap:8px; overflow:visible !important}
+  .g-opts .opt{min-height:50px; font-size:16.5px}
+  .g-opts.sent-opts .opt{font-size:15px}
+  .g-exp{padding:13px 15px 14px; border-radius:3px 3px 6px 3px; background:#FFF6C9; color:#3D372D; transform:rotate(-.4deg);
+    box-shadow:0 6px 14px -8px rgba(80,70,30,.35)}
+  .g-exp b{display:block; font-size:12.5px; font-weight:700; color:#8A6D12; margin-bottom:3px}
+  .g-exp p{margin:0; font-size:14px; line-height:1.6; word-break:keep-all}
+  .g-next, .g-check{flex:none; height:52px}
+
+  /* 문장 만들기: 빈칸(★)과 조각 */
+  .g-build{line-height:2.35}
+  .g-slot{position:relative; display:inline-block; min-width:3.4em; min-height:1.45em; margin:0 4px; padding:0 4px; vertical-align:baseline; text-align:center;
+    border-bottom:2px solid var(--ink-2); line-height:1.45; cursor:default}
+  .g-slot.fill{color:var(--brand); border-bottom-color:var(--brand); background:rgba(30,80,162,.07); border-radius:4px 4px 0 0; cursor:pointer}
+  .g-slot em{display:inline-block; width:13px; height:13px; margin-right:3px; vertical-align:-1px; color:var(--shu); line-height:0}
+  .g-slot.star:not(.fill) em{margin-right:0}
+  .g-slot em svg{width:13px; height:13px}
+  .g-opts .w:has(ruby), .g-piece .w:has(ruby){line-height:1.95}
+  .g-slot.star:not(.fill){background:rgba(232,96,74,.07)}
+  .g-done .g-slot, .g-slot.right{cursor:default}
+  .g-slot.right{color:var(--ok); border-bottom-color:var(--ok); background:#E9F8F0}
+  .g-slot.wrong{color:var(--shu); border-bottom-color:var(--shu); background:#FFF0EC}
+  .g-pieces{display:grid; grid-template-columns:1fr 1fr; gap:8px}
+  .g-piece{min-height:50px; font-size:16px; padding:8px 12px; gap:10px}
+  .g-piece .w{word-break:keep-all; overflow-wrap:anywhere}
+  .g-piece.used{opacity:.32}
+  .g-order{padding:13px 15px 14px; border-radius:14px; background:#fff; box-shadow:0 0 0 2px var(--ok)}
+  .g-order.ng{box-shadow:0 0 0 2px var(--shu)}
+  .go-h{display:flex; align-items:center; justify-content:space-between; gap:10px}
+  .go-h b{font-size:14px; color:var(--ok)}
+  .g-order.ng .go-h b{color:var(--shu)}
+  .go-n{display:flex; align-items:center; gap:5px}
+  .go-n i{display:grid; place-items:center; width:24px; height:24px; border-radius:50%; font:700 12.5px/1 "IBM Plex Sans KR"; font-style:normal;
+    background:#EEF1F6; color:var(--ink-2)}
+  .go-n i.st{background:var(--shu); color:#fff}
+  .go-n .ar{color:var(--ink-3); font-size:13px}
+  .go-s{margin:10px 0 0; padding-top:10px; border-top:1.5px dashed #E1E6EE; font-family:"Klee One"; font-size:16.5px; line-height:2.1}
+  .go-s u{text-decoration:none; margin:0 2px; padding:0 2px; border-bottom:2px solid var(--ok); color:#17794A}
+  .go-s u.st{border-bottom-color:var(--shu); color:var(--shu)}
+
+  /* 글의 문법: 지문 */
+  .g-text{overflow:hidden}
+  .g-text .g-left{flex:1 1 0; min-height:140px; overflow-y:auto}
+  .g-text .g-right{flex:none; max-height:56%; overflow-y:auto; padding:2px}
+  .g-passage{gap:10px}
+  .g-intro{margin:0; font-size:13px; color:var(--ink-2)}
+  .g-passage h3{margin:2px 0 0; font-family:"Klee One"; font-size:18px; text-align:center}
+  .g-article{font-family:"Klee One"; font-size:16.5px; line-height:2; color:var(--ink)}
+  .g-article p{margin:0}
+  .g-gap{display:inline-flex; align-items:center; gap:4px; min-width:3.2em; margin:0 2px; padding:0 6px; vertical-align:baseline;
+    border:1.5px solid #C3CCD9; border-radius:4px; line-height:1.5; justify-content:center}
+  .g-gap i{font-style:normal; display:grid; place-items:center; min-width:17px; height:17px; border-radius:50%; background:#DCE2EB; color:var(--ink-2);
+    font:700 11px/1 "IBM Plex Sans KR"}
+  .g-gap.cur{border-color:var(--brand); background:#FFE066; box-shadow:0 0 0 3px rgba(255,224,102,.45)}
+  .g-gap.cur i{background:var(--brand); color:#fff}
+  .g-gap.fill{min-width:0; border-color:transparent; border-bottom:2px solid var(--ok); border-radius:0; padding:0 2px; color:#17794A}
+  .g-gap.fill i{background:#D6F3E2; color:#17794A}
+  .g-which{display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; color:var(--ink-2)}
+  .g-which .g-gap{font-family:"Klee One"}
+
+  /* 결과 */
+  .g-done{overflow-y:auto}
+  .g-result{display:flex; flex-direction:column; gap:14px; padding-bottom:10px}
+  .g-score{text-align:center; padding:26px 16px 22px; border-radius:var(--radius-lg); background:#fff; box-shadow:var(--shadow, 0 8px 24px -14px rgba(20,30,50,.3))}
+  .g-score span{font-family:"Klee One"; font-size:14px; font-weight:600; color:var(--ink-3)}
+  .g-score b{display:block; margin-top:4px; font-size:46px; font-weight:800; letter-spacing:-.02em}
+  .g-score b small{font-size:20px; font-weight:600; color:var(--ink-3)}
+  .g-score p{margin:4px 0 0; font-size:14px; color:var(--ink-2)}
+  .g-result h3{margin:4px 2px -4px; font-size:15px}
+  .g-body ruby rt, .g-wrong ruby rt{font-size:.48em; font-weight:500; letter-spacing:0; color:var(--ink-3)}
+  .g-opts .w ruby rt, .g-piece ruby rt{font-size:.5em}
+  .g-import{display:flex; flex-direction:column; gap:12px; padding:18px 18px 16px; border-radius:var(--radius-lg); background:#fff;
+    box-shadow:0 8px 24px -16px rgba(20,30,50,.35), 0 0 0 1px #E6EAF0}
+  .g-import b{font-size:15.5px}
+  .g-import p{margin:0; font-size:13.5px; line-height:1.6; color:var(--ink-2); word-break:keep-all}
+  .g-import .btn{height:48px}
+  .g-import .setup-msg{margin:0; min-height:0}
+  .g-wrong{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px}
+  .g-wrong li{padding:12px 14px; border-radius:12px; background:#fff; box-shadow:0 0 0 1px #E6EAF0; font-family:"Klee One"; font-size:15px; line-height:1.6}
+  .g-wrong li u{text-decoration:none; border-bottom:2px solid var(--ok); font-weight:600}
+  .g-wrong li i{font-style:normal; color:var(--ink-3); font-size:13px}
+  .g-acts{display:flex; flex-direction:column; gap:10px}
+
+  /* 가로 · 아이패드: 왼쪽 문제, 오른쪽 보기 */
+  .compact .g-body:not(.g-done), .wide .g-body:not(.g-done){flex-direction:row; overflow:hidden; gap:16px}
+  .compact .g-left, .wide .g-left{flex:1.2 1 0; min-width:0; overflow-y:auto; padding:3px}
+  .compact .g-right, .wide .g-right{flex:1 1 0; min-width:0; overflow-y:auto; max-height:none; padding:3px}
+  .compact .g-card{padding:36px 16px 14px; gap:8px}
+  .compact .g-sent{font-size:17px}
+  .compact .g-opts .opt, .compact .g-piece{min-height:42px; font-size:15px; padding-top:6px; padding-bottom:6px}
+  .compact .g-next, .compact .g-check{height:44px}
+  .compact .g-article{font-size:15px}
+  .compact .g-result, .wide .g-result{max-width:560px; width:100%; margin:0 auto}
+  .wide .g-sent{font-size:22px}
+  .wide .g-article{font-size:18px}
+
   /* 외운 단어 카드: 연초록 테두리 + 표시 / 복습할 때가 된 카드: 주황 표시 */
   .flash.is-memo .face{box-shadow:0 0 0 2.5px #8ED9AE, 0 1px 2px rgba(20,30,50,.04), 0 12px 32px rgba(20,30,50,.08)}
   .face .memo-tag, .face .due-tag{position:absolute; top:14px; left:44px; display:none; align-items:center; gap:4px; height:22px; padding:0 9px 0 7px; border-radius:99px;
@@ -780,6 +904,18 @@
 
   <section class="view tabbed" id="noteView" style="gap:16px"></section>
   <section class="view tabbed" id="statsView" style="gap:14px"></section>
+
+      <section class="view quiz-view gram-view" id="gramView">
+        <div class="qhead">
+          <button class="icon-btn" id="gBack" aria-label="유형 고르기로">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <div class="qtitle" id="gTitle"></div>
+          <div class="tally" id="gTally"></div>
+        </div>
+        <div class="bar"><i id="gBar"></i></div>
+        <div class="g-body" id="gBody"></div>
+      </section>
 
       <section class="view quiz-view" id="quizView">
         <div class="qhead">
