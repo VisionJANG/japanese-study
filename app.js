@@ -36,7 +36,7 @@ const DB = {
 const REC_KEY = "jlpt-rec-v1";
 const lvMap = v => ({N5:v(),N4:v(),N3:v(),N2:v(),N1:v()});
 const emptyRec = () => ({learned:lvMap(() => []), wrong:[], learnedKo:lvMap(() => []), wrongKo:[], learnedTest:lvMap(() => []), wrongTest:[], bookPos:lvMap(() => 0), memo:{},
-                         mode:"book", ok:0, total:0, days:{}, lastLevel:"N5", gram:{}, gramOk:{}});
+                         mode:"book", ok:0, total:0, days:{}, lastLevel:"N5", gram:{}, gramOk:{}, gramWrong:{}, gramStat:{ok:0, total:0, days:{}}});
 let REC = emptyRec();
 function loadRec(d){
   const e = emptyRec(), r = Object.assign(e, d || {});
@@ -46,7 +46,12 @@ function loadRec(d){
   Object.keys(r.memo).forEach(k => { if (typeof r.memo[k] === "number") r.memo[k] = {t: r.memo[k], s: 0}; });
   r.hideMemo = !!r.hideMemo;
   if (!r.gram || typeof r.gram !== "object") r.gram = {};
-  if (!r.gramOk || typeof r.gramOk !== "object") r.gramOk = {};   // 문법: "N1.form" → 맞힌 문제 번호들        // 문법: "N1.form" → {ok, total, at}
+  if (!r.gramOk || typeof r.gramOk !== "object") r.gramOk = {};
+  if (!r.gmemo || typeof r.gmemo !== "object") r.gmemo = {};  // 문법장 「외웠어요」: 문형 키 → {t: 마지막 확인 시각, s: 복습 단계}
+  r.gHideMemo = !!r.gHideMemo;
+  if (!r.gramWrong || typeof r.gramWrong !== "object") r.gramWrong = {};  // 문법 오답: "N1.form" → 아직 다시 맞히지 못한 문제 번호들
+  if (!r.gramStat || typeof r.gramStat !== "object") r.gramStat = {ok:0, total:0, days:{}};  // 문법 풀이 수(단어 기록과 따로)
+  if (!r.gramStat.days) r.gramStat.days = {};   // 문법: "N1.form" → 맞힌 문제 번호들        // 문법: "N1.form" → {ok, total, at}
   return r;
 }
 try { REC = loadRec(JSON.parse(localStorage.getItem(REC_KEY) || "{}")); } catch(e) {}
@@ -241,10 +246,30 @@ function openGrammar(lv){
   }
   lv = lv || (gramReady(REC.gramLv) ? REC.gramLv : LEVELS.slice().reverse().find(gramReady) || "N1");
   if (REC.gramLv !== lv){ REC.gramLv = lv; saveRec(); }
-  $("secView").innerHTML = `
+  const gm = REC.gramMode === "test" ? "test" : "book";
+  const head = `
     <div class="page-head"><button class="ph-back" id="secBack" aria-label="처음 화면으로">${BACK}</button>
       <div class="ph-t"><span class="ph-jp">${a.jp}</span><h1>${a.ko}</h1></div></div>
-    <p class="sv-desc">${a.intro}</p>
+    <nav class="modes g-modes" aria-label="학습 방법"><button data-m="book" class="${gm === "book" ? "on" : ""}"><span>문법장</span></button><button data-m="test" class="${gm === "test" ? "on" : ""}"><span>시험</span></button></nav>
+    <p class="mode-desc">${gm === "book" ? "예문 속 문형에 형광펜이 칠해져 있어요. 뜻과 해석을 보며 옆으로 밀어 넘겨요." : "실제 시험과 같은 세 가지 형식으로 풀어요. 풀고 나면 해석과 해설이 나와요."}</p>`;
+  const bindHead = () => { $("secBack").onclick = () => show("mainView");
+    $("secView").querySelectorAll(".g-modes button").forEach(b => b.onclick = () => { REC.gramMode = b.dataset.m; saveRec(); openGrammar(lv); }); };
+  if (gm === "book"){
+    $("secView").innerHTML = head + `<div class="sv-h g-sv-h"><span>레벨</span>
+      <label class="book-opt show" id="gBookOpt"><input type="checkbox" id="gHideMemo" ${REC.gHideMemo ? "checked" : ""}><i class="tip" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i><span>외운 문형은 건너뛰기</span></label></div>
+      <div class="decks g-decks"></div>`;
+    $("gHideMemo").onchange = e => { REC.gHideMemo = e.target.checked; saveRec(); };
+    LEVELS.forEach(l => { const n = gramData(l, "form").length; if (!n) return;
+      const b = document.createElement("button"); b.className = "deck";
+      b.style.setProperty("--lv", LV[l].c); b.style.setProperty("--lv-strong", LV[l].s); b.style.setProperty("--lv-d", LV[l].d); b.style.setProperty("--pi", LV[l].p);
+      const memo = gMemoCount(l), pct = Math.round(memo / n * 100);
+      b.innerHTML = `<div><div class="lvname">${l}</div><div class="t">${LV[l].t}<small>${n.toLocaleString()}문형</small></div></div>
+        <div class="foot"><div class="pct"><small>${memo.toLocaleString()}개 외움</small>${pct}%</div><div class="meter"><i style="width:${Math.max(pct, memo ? 2 : 0)}%"></i></div></div>`;
+      b.onclick = () => startGramBook(l);
+      $("secView").querySelector(".g-decks").appendChild(b); });
+    bindHead(); return show("secView");
+  }
+  $("secView").innerHTML = head + `
     <div class="sv-lv g-lv">${LEVELS.map(l => `<button type="button" data-lv="${l}" class="${l === lv ? "on" : ""}" ${gramReady(l) ? "" : "disabled"}
       style="--p:${LV[l].p}; --d:${LV[l].d}"><b>${l}</b>${gramReady(l) ? "" : "<small>준비 중</small>"}</button>`).join("")}</div>
     <div class="sv-h">문제 유형</div>
@@ -252,7 +277,7 @@ function openGrammar(lv){
       return `<button type="button" class="type g-type" data-t="${t}" ${n ? "" : "disabled"}><span class="no">${i + 1}</span>
         <div class="tx"><i>${T[0]}</i><b>${T[1]}</b><span>${T[2]}</span></div>
         ${n ? `<span class="g-meta"><b>${n}문제</b><em>맞힘 ${gramSolved(lv, t).size}${r ? ` · 최근 ${r.ok}/${r.total}` : ""}</em></span><span class="g-go">${GO}</span>` : `<span class="soon">준비 중</span>`}</button>`; }).join("")}</div>`;
-  $("secBack").onclick = () => show("mainView");
+  bindHead();
   $("secView").querySelectorAll(".g-lv button").forEach(b => b.onclick = () => openGrammar(b.dataset.lv));
   $("secView").querySelectorAll(".g-type").forEach(b => b.onclick = () => startGram(lv, b.dataset.t));
   show("secView");
@@ -360,10 +385,11 @@ function gramAnswer(i){
   if (G.done) return;
   const q = G.q, right = G.t === "build" ? i === 1 : G.ord[i] === q.a;
   G.done = true; G.picked = i;
-  if (right){ G.ok++; const k = gKey(G.lv, G.t), ik = gItemKey(G.list[G.n]);
-    REC.gramOk[k] = REC.gramOk[k] || []; if (!REC.gramOk[k].includes(ik)) REC.gramOk[k].push(ik); }
-  else G.wrong.push(G.list[G.n]);
-  const d = today(); REC.days[d] = (REC.days[d] || 0) + 1; REC.total++; if (right) REC.ok++; saveRec();
+  const k = gKey(G.lv, G.t), ik = gItemKey(G.list[G.n]);
+  REC.gramWrong[k] = (REC.gramWrong[k] || []).filter(x => x !== ik);
+  if (right){ G.ok++; REC.gramOk[k] = REC.gramOk[k] || []; if (!REC.gramOk[k].includes(ik)) REC.gramOk[k].push(ik); }
+  else { G.wrong.push(G.list[G.n]); REC.gramWrong[k].push(ik); }
+  const st = REC.gramStat, d = today(); st.days[d] = (st.days[d] || 0) + 1; st.total++; if (right) st.ok++; saveRec();
   gramRender();
 }
 function gramNext(){
@@ -389,6 +415,152 @@ function gramResult(){
 }
 $("gBack").onclick = () => openGrammar(G ? G.lv : undefined);
 
+/* ---------- 문법장: 단어장과 같은 카드 (형광펜 예문 + 문형 뜻 + 해석, 외웠어요 · 다시 확인) ---------- */
+const gramMeaning = q => q.m || ((String(q.e || "").match(/[‘'"“]([^’'"”]+)[’'"”]/) || [])[1]) || "";
+// 외웠어요 기록은 문형+예문 내용으로 구분 (문법 파일을 바꿔도 같은 문제면 그대로 유지)
+const gHash = t => { let h = 5381; for (const c of String(t)) h = ((h << 5) + h + c.codePointAt(0)) | 0; return (h >>> 0).toString(36); };
+const gMemoKey = (lv, q) => lv + ":" + gHash((q.g || "") + "|" + q.s);
+const gIsDue = k => { const m = (REC.gmemo || {})[k]; return !!m && m.s < MEMO_DAYS.length && Date.now() - m.t >= MEMO_DAYS[m.s] * DAY; };
+const gMemoCount = lv => gramData(lv, "form").filter(q => (REC.gmemo || {})[gMemoKey(lv, q)]).length;
+function startGramBook(lv, again){
+  REC.gmemo = REC.gmemo || {};
+  const all = gramData(lv, "form").map((q, i) => ({i, k: gMemoKey(lv, q)}));
+  const due = shuffle(all.filter(x => gIsDue(x.k)));
+  const rest = shuffle(all.filter(x => !gIsDue(x.k) && !(REC.gHideMemo && REC.gmemo[x.k])));
+  const list = due.concat(rest);
+  if (!list.length){ alertBox("이 급수의 문형을 모두 외웠어요. 건너뛰기를 끄면 다시 볼 수 있어요"); return; }
+  G = {lv, t: "book", list, n: 0, due: new Set(due.map(x => x.k))};
+  show("gramView"); gramBookRender();
+  if (again) alertBox("한 바퀴 다 봤어요. 새로 섞어서 처음부터 보여드려요"); else gramBookHint();
+}
+function gramBookRender(dir){
+  const it = G.list[G.n], q = gramData(G.lv, "form")[it.i], body = $("gBody");
+  $("gTitle").textContent = `${G.lv} · 문법장`;
+  $("gTally").innerHTML = `<span>${G.n + 1}<small> / ${G.list.length}</small></span>`;
+  $("gBar").style.width = ((G.n + 1) / G.list.length * 100) + "%";
+  body.className = "g-body g-book";
+  const sent = nl(q.s).replace("（　　）", `<mark class="hl">${rb(q.o[q.a])}</mark>`);
+  body.innerHTML = `<div class="flash gflash${dir ? " in-" + dir : ""}" id="gFlash"><div class="face gface">
+      <span class="hole"></span><span class="chip" style="--lv:${LV[G.lv].c}; --lv-d:${LV[G.lv].d}">${G.lv}</span><span class="due-tag">다시 확인</span>
+      <div class="card-foot"><button type="button" class="cf-memo" data-act="memo" aria-pressed="false"><i class="ck"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i><span>외웠어요</span></button><button type="button" class="cf-forgot" data-act="forgot"><i class="xk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg></i><span>잊었어요</span></button><button type="button" class="cf-know" data-act="know"><i class="ck"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i><span>아직 알아요</span></button></div>
+      <div class="gb-in">
+        <div class="gb-g">${esc(String(q.g || "").replace(/（.*?）/g, ""))}</div>
+        <p class="gb-sent">${sent}</p>
+        <div class="gb-m"><b>뜻</b><span>${esc(gramMeaning(q))}</span></div>
+        <p class="gb-ko">${esc(q.ko || "")}</p>
+      </div>
+      <div class="swipe-hint" id="gbHint" aria-hidden="true"><svg class="sh-hand" viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0-.5V4.5a1.5 1.5 0 0 1 3 0V10m0-1a1.5 1.5 0 0 1 3 0v4.5c0 3.6-2.6 6.5-6.2 6.5h-.8c-2 0-3.4-.8-4.6-2.4L4.6 14a1.6 1.6 0 0 1 2.5-2l1.9 2" fill="#fff" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><b>옆으로 밀어서 넘겨요</b></div>
+    </div></div>`;
+  const el = $("gFlash");
+  el.querySelectorAll(".card-foot button").forEach(btn => btn.onclick = e => { e.stopPropagation(); gramMemoAct(btn.dataset.act); });
+  gramBookSync(); gramBookSwipe(el);
+}
+function gramBookSync(){
+  const it = G.list[G.n], due = G.due.has(it.k), on = !!REC.gmemo[it.k], el = $("gFlash");
+  el.classList.toggle("is-memo", on && !due); el.classList.toggle("is-due", due);
+  el.querySelector(".cf-memo").setAttribute("aria-pressed", on ? "true" : "false");
+}
+function gramMemoAct(act){
+  const it = G.list[G.n];
+  if (act === "memo"){ if (REC.gmemo[it.k]) delete REC.gmemo[it.k]; else REC.gmemo[it.k] = {t: Date.now(), s: 0}; saveRec(); return gramBookSync(); }
+  if (act === "know"){ const m = REC.gmemo[it.k]; if (m){ m.s++; m.t = Date.now(); } G.due.delete(it.k); saveRec(); return gramBookGo(1); }
+  if (act === "forgot"){ delete REC.gmemo[it.k]; G.due.delete(it.k); saveRec(); alertBox("다시 외울 문형으로 돌려놨어요"); return gramBookGo(1); }
+}
+function gramBookGo(d){
+  if (!G || G.t !== "book") return;
+  const n = G.n + d;
+  if (n < 0) return;
+  if (n >= G.list.length) return startGramBook(G.lv, true);
+  G.n = n; gramBookRender(d > 0 ? "r" : "l");
+}
+let gbHintTimer = 0;
+function gramBookHint(){ const h = $("gbHint"); if (!h) return; clearTimeout(gbHintTimer); h.classList.add("on");
+  gbHintTimer = setTimeout(() => { const x = $("gbHint"); if (x) x.classList.remove("on"); }, 2600); }
+function gramBookSwipe(el){
+  let x0 = 0, y0 = 0, dx = 0, on = false, lock = null, t0 = 0;
+  el.addEventListener("pointerdown", e => { const h = $("gbHint"); if (h) h.classList.remove("on");
+    on = true; lock = null; dx = 0; x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); });
+  el.addEventListener("pointermove", e => { if (!on) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!lock){ if (Math.abs(mx) < 8 && Math.abs(my) < 8) return; lock = Math.abs(mx) > Math.abs(my) ? "x" : "y";
+      if (lock === "x"){ el.classList.add("swiping"); try { el.setPointerCapture(e.pointerId); } catch(_){} } }
+    if (lock !== "x") return;
+    dx = (mx > 0 && G.n === 0) ? mx * .25 : mx;
+    el.style.transform = `translateX(${dx}px) rotate(${dx / 40}deg)`; });
+  const end = () => { if (!on) return; on = false; el.classList.remove("swiping"); if (lock !== "x") return;
+    const w = el.offsetWidth, v = Math.abs(dx) / Math.max(1, performance.now() - t0), d = dx < 0 ? 1 : -1;
+    const go = (Math.abs(dx) > w * .22 || (v > .5 && Math.abs(dx) > 30)) && !(d < 0 && G.n === 0);
+    el.classList.add("settle");
+    if (!go){ el.style.transform = ""; return; }
+    el.style.transform = `translateX(${-d * w * 1.15}px) rotate(${-d * 8}deg)`; el.style.opacity = "0";
+    setTimeout(() => gramBookGo(d), 200); };
+  el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+}
+document.addEventListener("keydown", e => { if (!G || G.t !== "book" || !$("gramView").classList.contains("active")) return;
+  if (e.key === "ArrowRight") gramBookGo(1); else if (e.key === "ArrowLeft") gramBookGo(-1); });
+
+
+/* ---------- 문법 오답노트 · 기록 ---------- */
+// 저장된 번호 중 지금 문법 파일에 실제로 있는 문제만
+function gramWrongItems(lv, t){
+  const keys = REC.gramWrong[gKey(lv, t)] || [], d = gramData(lv, t);
+  return keys.map(k => t === "text" ? (([pi, qi]) => ({pi, qi}))(k.split("-").map(Number)) : {i: +k})
+    .filter(it => t === "text" ? d[it.pi] && d[it.pi].q[it.qi] : d[it.i]);
+}
+function gramPreview(lv, t, it){
+  const R = (x) => esc(String(x).replace(/\{([^{}|]+)\|[^{}]*\}/g, "$1"));
+  if (t === "text"){ const P = gramData(lv, t)[it.pi]; return `<span class="gn-t">${R(P.title)}</span> <i>(${it.qi + 1})</i>`; }
+  const q = gramData(lv, t)[it.i];
+  if (t === "build") return R(q.pre + q.p.join("") + q.post).replace(/\n/g, " ");
+  return R(q.s).replace(/\n/g, " ").replace("（　　）", `<u>${R(q.o[q.a])}</u>`);
+}
+function renderGramNote(){
+  const tm = GRAM_KEYS.includes(S.gNoteType) ? S.gNoteType : "form";
+  const cnt = t => LEVELS.reduce((n, lv) => n + gramWrongItems(lv, t).length, 0);
+  let h = `<div class="page-title">오답노트${areaTag(true)}</div>
+    <div class="seg note-seg">${GRAM_KEYS.map(t => `<button data-n="${t}" class="${t === tm ? "on" : ""}">${GRAM_TYPES[t].ko}<small>${cnt(t)}</small></button>`).join("")}</div>`;
+  const total = cnt(tm);
+  if (!total) h += `<div class="panel empty">틀린 문법 문제가 여기에 모여요.<br>다시 맞히면 자동으로 빠져요.</div>`;
+  else {
+    h += `<p class="note-tip">급수마다 「다시 풀기」를 누르면 그 급수의 틀린 문제만 나와요. 맞히면 여기서 빠져요.</p>`;
+    LEVELS.forEach(lv => { const list = gramWrongItems(lv, tm); if (!list.length) return;
+      h += `<div class="panel"><h3><span class="chip-lv" ${lvChip(lv)}>${lv}</span>${GRAM_TYPES[tm].ko}<small style="color:var(--ink-3);font-weight:500">${list.length}문제</small>
+        <button class="gn-go" data-lv="${lv}">다시 풀기</button></h3>
+        ${list.slice(0, 30).map(it => `<div class="gn-row">${gramPreview(lv, tm, it)}</div>`).join("")}
+        ${list.length > 30 ? `<p class="note-tip" style="margin:8px 0 0">외 ${list.length - 30}문제</p>` : ""}</div>`; });
+  }
+  $("noteView").innerHTML = h;
+  document.querySelectorAll(".note-seg button").forEach(b => b.onclick = () => { S.gNoteType = b.dataset.n; renderGramNote(); });
+  document.querySelectorAll(".gn-go").forEach(b => b.onclick = () => startGram(b.dataset.lv, tm, gramWrongItems(b.dataset.lv, tm)));
+}
+function renderGramStats(){
+  const st = REC.gramStat, acc = st.total ? Math.round(st.ok / st.total * 100) : 0;
+  const solved = LEVELS.reduce((n, lv) => n + GRAM_KEYS.reduce((m, t) => m + Math.min(gramSolved(lv, t).size, gramCount(lv, t)), 0), 0);
+  const days = [], names = ["일","월","화","수","목","금","토"];
+  for (let i = 6; i >= 0; i--){
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const k = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+    days.push({n: st.days[k] || 0, label: i === 0 ? "오늘" : names[d.getDay()]});
+  }
+  const max = Math.max(GRAM_SET, ...days.map(d => d.n));
+  const lvRows = LEVELS.filter(gramReady).map(lv => {
+    const t = GRAM_KEYS.reduce((n, k) => n + gramCount(lv, k), 0) || 1, n = GRAM_KEYS.reduce((m, k) => m + Math.min(gramSolved(lv, k).size, gramCount(lv, k)), 0);
+    return `<div class="lvrow" style="--lv-strong:${LV[lv].s}"><b>${lv}</b><div class="meter"><i style="width:${n / t * 100}%"></i></div><span>${n.toLocaleString()} / ${t.toLocaleString()}</span></div>
+      <div class="g-typerow">${GRAM_KEYS.map(k => `<span>${GRAM_TYPES[k].ko} <b>${Math.min(gramSolved(lv, k).size, gramCount(lv, k))}</b>/${gramCount(lv, k)}</span>`).join("")}</div>`; }).join("");
+  $("statsView").innerHTML = `<div class="page-title">기록${areaTag(true)}</div>
+    <div class="tiles">
+      <div class="tile"><b>${st.days[today()] || 0}</b><span>오늘 푼 문제</span></div>
+      <div class="tile"><b>${solved.toLocaleString()}</b><span>맞힌 문제</span></div>
+      <div class="tile"><b>${acc}%</b><span>정답률</span></div>
+    </div>
+    <div class="panel"><h3>최근 7일</h3><div class="week">${days.map((d, i) =>
+      `<div class="${i === 6 ? "now" : ""}"><i style="height:${d.n / max * 100}%"></i><span>${d.label}</span></div>`).join("")}</div></div>
+    <div class="panel"><h3>급수별 진도</h3>${lvRows || `<p class="note-tip" style="margin:4px 0">문법 파일을 불러오면 급수별 진도가 표시돼요.</p>`}</div>
+    ${dataPanel()}`;
+  bindDataPanel();
+}
+
+
 
 /* ================= 오답노트 (일본어 쓰기 / 뜻 쓰기 따로) ================= */
 const wrongWords = (qm = "jp") => REC[wrongKey(qm)].map(id => S.byId[id]).filter(Boolean);
@@ -397,10 +569,13 @@ function rowHTML(w){
   return `<div class="rv"><div class="kw"><span class="k">${esc(w.word)}</span><span class="r">${w.reading === w.word ? "" : esc(w.reading)}</span></div>
     <div class="m">${esc(w.meaning_ko)}<small>${esc(w.pos || "")}</small></div></div>`;
 }
+const inGrammar = () => S.lastStudy === "secView" && S.area === "grammar";
+const areaTag = g => `<span class="pt-area${g ? " g" : ""}">${g ? "문법" : "단어"}</span>`;
 function renderNote(){
+  if (inGrammar()) return renderGramNote();
   const nm = S.noteMode || (NOTE_MODES[REC.mode] ? REC.mode : "jp");
   const ws = wrongWords(nm);
-  let h = `<div class="page-title">오답노트</div>
+  let h = `<div class="page-title">오답노트${areaTag(false)}</div>
     <div class="seg note-seg">${Object.keys(NOTE_MODES).map(k => `<button data-n="${k}" class="${k === nm ? "on" : ""}">${NOTE_MODES[k]}<small>${wrongWords(k).length}</small></button>`).join("")}</div>`;
   const bindSeg = () => document.querySelectorAll(".note-seg button").forEach(b => b.onclick = () => { S.noteMode = b.dataset.n; renderNote(); });
   if (!ws.length){
@@ -419,7 +594,21 @@ function renderNote(){
 }
 
 /* ================= 기록 ================= */
+const dataPanel = () => `<div class="panel"><h3>데이터</h3>
+      <div class="data-row">
+        <button class="btn ghost" id="bkSave">학습 기록 백업</button>
+        <button class="btn ghost" id="bkLoad">백업 불러오기</button>
+      </div>
+      <div class="data-row"><button class="btn ghost" id="wordsReload">단어 파일 다시 불러오기</button><button class="btn ghost" id="gramReload">문법 파일 불러오기</button></div>
+      <p class="data-note">단어·문법 문제와 학습 기록은 이 iPhone 안에만 저장돼요. 홈 화면에서 앱을 삭제하면 함께 지워지니, 가끔 백업해 두세요.</p>
+    </div>`;
+function bindDataPanel(){
+  $("bkSave").onclick = saveBackup;
+  $("bkLoad").onclick = () => $("fileBackup").click();
+  $("wordsReload").onclick = () => { $("setupMsg").textContent = ""; show("setupView"); };
+  $("gramReload").onclick = () => { openGrammar(); pickGrammarFile(); };}
 function renderStats(){
+  if (inGrammar()) return renderGramStats();
   const learned = LEVELS.reduce((a, lv) => a + learnedCount(lv), 0);
   const acc = REC.total ? Math.round(REC.ok / REC.total * 100) : 0;
   const days = [], names = ["일","월","화","수","목","금","토"];
@@ -429,7 +618,7 @@ function renderStats(){
     days.push({n: REC.days[k] || 0, label: i === 0 ? "오늘" : names[d.getDay()]});
   }
   const max = Math.max(ROUND, ...days.map(d => d.n));
-  $("statsView").innerHTML = `<div class="page-title">기록</div>
+  $("statsView").innerHTML = `<div class="page-title">기록${areaTag(false)}</div>
     <div class="tiles">
       <div class="tile"><b>${REC.days[today()] || 0}</b><span>오늘 푼 단어</span></div>
       <div class="tile"><b>${learned.toLocaleString()}</b><span>익힌 단어</span></div>
@@ -439,18 +628,8 @@ function renderStats(){
       `<div class="${i === 6 ? "now" : ""}"><i style="height:${d.n / max * 100}%"></i><span>${d.label}</span></div>`).join("")}</div></div>
     <div class="panel"><h3>레벨별 진도</h3>${LEVELS.map(lv => { const t = S.bank[lv].length || 1, n = Math.min(learnedCount(lv), t);
       return `<div class="lvrow" style="--lv-strong:${LV[lv].s}"><b>${lv}</b><div class="meter"><i style="width:${n / t * 100}%"></i></div><span>${n.toLocaleString()} / ${t.toLocaleString()}</span></div>`; }).join("")}</div>
-    <div class="panel"><h3>데이터</h3>
-      <div class="data-row">
-        <button class="btn ghost" id="bkSave">학습 기록 백업</button>
-        <button class="btn ghost" id="bkLoad">백업 불러오기</button>
-      </div>
-      <div class="data-row"><button class="btn ghost" id="wordsReload">단어 파일 다시 불러오기</button><button class="btn ghost" id="gramReload">문법 파일 불러오기</button></div>
-      <p class="data-note">단어·문법 문제와 학습 기록은 이 iPhone 안에만 저장돼요. 홈 화면에서 앱을 삭제하면 함께 지워지니, 가끔 백업해 두세요.</p>
-    </div>`;
-  $("bkSave").onclick = saveBackup;
-  $("bkLoad").onclick = () => $("fileBackup").click();
-  $("wordsReload").onclick = () => { $("setupMsg").textContent = ""; show("setupView"); };
-  $("gramReload").onclick = () => { openGrammar(); pickGrammarFile(); };
+    ${dataPanel()}`;
+  bindDataPanel();
 }
 async function saveBackup(){
   const blob = new Blob([JSON.stringify({type:"jlpt-tango-backup", date:today(), rec:REC})], {type:"application/json"});

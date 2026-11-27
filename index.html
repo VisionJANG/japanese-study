@@ -131,7 +131,17 @@
     font-size:10.5px; font-weight:700; line-height:17px; box-shadow:0 0 0 2px #fff}
 
   /* 오답노트 / 기록 탭 공통 */
-  .page-title{padding-top:14px; font-size:28px; font-weight:700; letter-spacing:-.01em}
+  .page-title{padding-top:14px; font-size:28px; font-weight:700; letter-spacing:-.01em; display:flex; align-items:center; gap:10px}
+  .pt-area{display:inline-block; padding:3px 10px 4px; border-radius:3px; font-size:13px; font-weight:700; letter-spacing:0;
+    background:#FFF1A8; color:#6B5A10; transform:rotate(-2deg); box-shadow:0 2px 4px -2px rgba(80,70,30,.35)}
+  .pt-area.g{background:#D6F3E2; color:#0B7D55}
+  .gn-row{padding:10px 0; border-top:1px solid var(--line); font-family:"Klee One"; font-size:14.5px; line-height:1.6; color:var(--ink)}
+  .gn-row:first-of-type{border-top:0}
+  .gn-row u{text-decoration:none; border-bottom:2px solid var(--ok); font-weight:600}
+  .gn-row i{font-style:normal; color:var(--ink-3); font-size:12.5px}
+  .gn-go{margin-left:auto; height:30px; padding:0 12px; border:0; border-radius:9px; background:var(--brand); color:#fff; font:inherit; font-size:12.5px; font-weight:700; cursor:pointer}
+  .g-typerow{display:flex; flex-wrap:wrap; gap:4px 12px; margin:-4px 0 6px 48px; font-size:11.5px; color:var(--ink-3)}
+  .g-typerow b{color:var(--ink-2); font-weight:700}
   .page-sub{margin-top:-10px; font-size:14px; color:var(--ink-3)}
   .panel{background:#fff; border:1px solid var(--line); border-radius:20px; padding:16px 18px; box-shadow:0 6px 18px rgba(60,55,40,.07)}
   .panel h3{margin:0 0 6px; font-size:14px; font-weight:700; display:flex; align-items:center; gap:8px}
@@ -639,7 +649,7 @@
   .flash.noflip .flash-inner{transition:none !important}
   .flash.settle{transition:transform .28s cubic-bezier(.2,.8,.2,1), opacity .28s !important}
   .swipe-hint{display:none}
-  .qm-book .swipe-hint{display:flex; position:absolute; z-index:5; left:50%; top:50%; transform:translate(-50%,-50%);
+  .qm-book .swipe-hint, .gb-card .swipe-hint{display:flex; position:absolute; z-index:5; left:50%; top:50%; transform:translate(-50%,-50%);
     flex-direction:column; align-items:center; gap:10px; padding:18px 26px 16px; border-radius:18px;
     background:rgba(24,32,48,.82); color:#fff; pointer-events:none; opacity:0; visibility:hidden;
     transition:opacity .9s ease, visibility 0s linear .9s; -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px)}
@@ -826,6 +836,40 @@
   .compact .g-result, .wide .g-result{max-width:560px; width:100%; margin:0 auto}
   .wide .g-sent{font-size:22px}
   .wide .g-article{font-size:18px}
+
+
+  /* 문법장 카드 — 단어장과 같은 크기·구성 */
+  .g-modes{margin-top:14px}
+  .g-decks{grid-area:auto; padding:6px 6px 16px}
+  .g-sv-h{display:flex; align-items:center; justify-content:space-between; gap:10px}
+  .g-book{--foot:58px; overflow:hidden !important; padding:3px 3px 10px !important}
+  .compact .g-book{--foot:50px}
+  .gflash, .vertical .gflash{position:relative; flex:1 1 auto !important; min-height:0; touch-action:pan-y; user-select:none; -webkit-user-select:none; -webkit-tap-highlight-color:transparent}
+  .gflash.swiping{transition:none}
+  .gflash.settle{transition:transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s}
+  .gflash.in-r{animation:gbInR .26s cubic-bezier(.2,.8,.2,1)} .gflash.in-l{animation:gbInL .26s cubic-bezier(.2,.8,.2,1)}
+  @keyframes gbInR{from{transform:translateX(30%); opacity:0}} @keyframes gbInL{from{transform:translateX(-30%); opacity:0}}
+  .gface{container-type:size; justify-content:center; padding:40px 6cqmin calc(var(--foot) + 18px); backface-visibility:visible}
+  .gface .card-foot{display:flex; position:absolute; left:0; right:0; bottom:0; height:var(--foot);
+    border-top:1.5px dashed #DCE1E9; background:#FBFCFD; transition:background .25s, border-color .25s}
+  .gb-in{display:flex; flex-direction:column; align-items:stretch; gap:4.5cqmin; width:100%; max-width:760px; max-height:100%; overflow-y:auto; scrollbar-width:none; text-align:left}
+  .gb-in::-webkit-scrollbar{display:none}
+  .gb-g{align-self:center; font-family:"Klee One"; font-size:clamp(14px, 4.2cqmin, 22px); font-weight:600; color:var(--ink-3)}
+  .gb-sent{margin:0; font-family:"Klee One"; font-size:clamp(20px, 7.4cqmin, 40px); line-height:1.95; color:var(--ink); text-align:center}
+  .gb-sent .ln{display:block}
+  .gb-sent .spk-line{display:grid; grid-template-columns:auto 1fr; text-align:left}
+  .gb-sent rt{font-size:.5em}
+  .gb-sent mark.hl{background:linear-gradient(transparent 55%, #FFE066 55%, #FFE066 92%, transparent 92%); color:inherit; padding:0 2px; border-radius:2px}
+  .gb-m{display:flex; align-items:center; justify-content:center; gap:10px; padding:3.2cqmin 4cqmin; border-radius:min(3cqmin, 16px); background:#E3F6EA; color:#17794A}
+  .gb-m b{flex:none; font-size:clamp(11px, 3.2cqmin, 15px); font-weight:700; padding:2px 8px; border-radius:6px; background:#1FA463; color:#fff}
+  .gb-m span{font-size:clamp(17px, 5.6cqmin, 32px); font-weight:700; line-height:1.4; word-break:keep-all; text-align:center}
+  .gb-ko{margin:0; font-size:clamp(14px, 4.6cqmin, 24px); line-height:1.6; color:var(--ink-2); word-break:keep-all; text-align:center}
+  .gflash .swipe-hint{display:flex; position:absolute; z-index:5; left:50%; top:50%; transform:translate(-50%,-50%);
+    flex-direction:column; align-items:center; gap:10px; padding:18px 26px 16px; border-radius:18px;
+    background:rgba(24,32,48,.82); color:#fff; pointer-events:none; opacity:0; visibility:hidden;
+    transition:opacity .9s ease, visibility 0s linear .9s; -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px)}
+  .gflash .swipe-hint.on{opacity:1; visibility:visible; transition:opacity .25s ease}
+  .wide .g-book{padding:6px 40px 18px !important}
 
   /* 외운 단어 카드: 연초록 테두리 + 표시 / 복습할 때가 된 카드: 주황 표시 */
   .flash.is-memo .face{box-shadow:0 0 0 2.5px #8ED9AE, 0 1px 2px rgba(20,30,50,.04), 0 12px 32px rgba(20,30,50,.08)}
