@@ -283,8 +283,14 @@ function gramItem(){
   gramRender();
 }
 const RUBY_LV = ["N5", "N4", "N3"];                       // 실제 시험처럼 N3 이하만 후리가나
-const rb = t => esc(t).replace(/\{([^{}|]+)\|([^{}]+)\}/g, (m, k, r) => RUBY_LV.includes(G.lv) ? `<ruby>${k}<rt>${r}</rt></ruby>` : k);
-const nl = t => rb(t).replace(/\n/g, "<br>");
+// 대화문: 줄 맨 앞의 화자 이름 뒤에 「：」를 넣어 구분 (A「…」 → A：「…」, （電話で）店員「…」 → （電話で）店員：「…」)
+const SPK = /^((?:（[^）\n]*）)?)((?:\{[^{}|]+\|[^{}]*\}|[^\s「」にはがをとでも{}（）：]){1,4})「/;
+const speaker = t => String(t).split("\n").map(l => l.replace(SPK, "$1$2\uE000「")).join("\n");
+const rbRaw = t => esc(speaker(t)).replace(/\{([^{}|]+)\|([^{}]+)\}/g, (m, k, r) => RUBY_LV.includes(G.lv) ? `<ruby>${k}<rt>${r}</rt></ruby>` : k);
+const rb = t => rbRaw(t).replace(/\uE000/g, "：");
+// 여러 줄 문장: 대화 줄은 「화자：」를 왼쪽 칸에 두고 긴 대사는 그 오른쪽에서 줄바꿈
+const nl = t => rbRaw(t).split("\n").map(l => { const i = l.indexOf("\uE000");
+  return i < 0 ? `<span class="ln">${l}</span>` : `<span class="ln spk-line"><span class="spk">${l.slice(0, i)}：</span><span>${l.slice(i + 1)}</span></span>`; }).join("");
 function gramRender(){
   const T = GRAM_TYPES[G.t], q = G.q, done = G.done, body = $("gBody");
   $("gTitle").textContent = `${G.lv} · ${T.ko}`;
@@ -312,7 +318,7 @@ function gramRender(){
       if (done){ const okSlot = G.okOrder ? true : k === pos;        // 내가 놓은 순서를 그대로 보여 주고 자리마다 맞음/틀림 표시
         return `<span class="g-slot fill${star ? " star" : ""} ${okSlot ? "right" : "wrong"}">${star ? `<em>${STAR}</em>` : ""}${piece(k)}</span>`; }
       return `<span class="g-slot${k >= 0 ? " fill" : ""}${star ? " star" : ""}" data-pos="${pos}" role="button">${star ? `<em>${STAR}</em>` : ""}${k >= 0 ? piece(k) : ""}</span>`; };
-    const sent = `${nl(q.pre)}${G.slots.map((k, pos) => slot(k, pos)).join("")}${nl(q.post)}`;
+    const sent = nl(q.pre + "\uE001" + q.post).replace("\uE001", G.slots.map((k, pos) => slot(k, pos)).join(""));
     left = `<div class="q-card g-card">${head}<p class="g-ins">${T.ins}</p><p class="q-sent g-sent g-build">${sent}</p>${done ? `<p class="g-ko">${esc(q.ko)}</p>` : ""}</div>`;
     if (!done){
       right = `<div class="g-pieces">${G.shuf.map((k, i) => `<button type="button" class="opt g-piece${G.slots.includes(k) ? " used" : ""}" data-k="${k}"><span class="no">${i + 1}</span><span class="tx"><span class="w">${piece(k)}</span></span></button>`).join("")}</div>
@@ -320,7 +326,7 @@ function gramRender(){
     } else {
       const num = k => G.shuf.indexOf(k) + 1, ok = G.okOrder;
       const order = (ok ? G.slots : [0, 1, 2, 3]).map(k => `<i class="${k === q.star ? "st" : ""}">${num(k)}</i>`).join('<span class="ar">›</span>');
-      const full = `${nl(q.pre)}${[0, 1, 2, 3].map(k => `<u class="${k === q.star ? "st" : ""}">${piece(k)}</u>`).join("")}${nl(q.post)}`;
+      const full = nl(q.pre + "\uE001" + q.post).replace("\uE001", [0, 1, 2, 3].map(k => `<u class="${k === q.star ? "st" : ""}">${piece(k)}</u>`).join(""));
       right = `<div class="g-order ${ok ? "ok" : "ng"}"><div class="go-h"><b>${ok ? "정답이에요" : "정답 순서"}</b><span class="go-n">${order}</span></div>
         ${ok ? "" : `<p class="go-s">${full}</p>`}</div>`;
     }
