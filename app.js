@@ -156,7 +156,13 @@ function renderHome(){
     b.onclick = () => m === "book" ? startBook(lv) : start(lv, null, "", m);
     $("decks").appendChild(b);
   });
-  const nw = Object.keys(NOTE_MODES).reduce((a, k) => a + wrongWords(k).length, 0);
+  updateNoteDot();
+}
+// 하단 오답노트 숫자: 지금 보고 있는 영역(어휘 / 문법)의 오답 수
+function updateNoteDot(){
+  const nw = inGrammar()
+    ? LEVELS.reduce((a, lv) => a + GRAM_KEYS.reduce((b, t) => b + gramWrongItems(lv, t).length, 0), 0)
+    : Object.keys(NOTE_MODES).reduce((a, k) => a + wrongWords(k).length, 0);
   $("noteDot").textContent = nw; $("noteDot").style.display = nw ? "" : "none";
 }
 
