@@ -676,7 +676,9 @@ function startRead(lv, list, meta){
 }
 function readItem(){ G.done = false; G.picked = -1; G.ord = [0, 1, 2, 3]; readRender(true); }
 // 본문 표기: [[①밑줄]] · 〔注1〕 · | 표 |
-const rInline = (s, cur) => esc(s).replace(/\[\[([①-⑩]?)([\s\S]+?)\]\]/g, (m, n, x) => `<u class="r-ul${cur && n === cur ? " cur" : ""}">${n ? `<i>${n}</i>` : ""}${x}</u>`)
+const rRuby = h => h.replace(/\{([^{}|]+)\|([^{}]+)\}/g, "<ruby>$1<rt>$2</rt></ruby>");
+const rPlain = t => String(t || "").replace(/\{([^{}|]+)\|[^{}]*\}/g, "$1");
+const rInline = (s, cur) => rRuby(esc(s)).replace(/\[\[([①-⑩]?)([\s\S]+?)\]\]/g, (m, n, x) => `<u class="r-ul${cur && n === cur ? " cur" : ""}">${n ? `<i>${n}</i>` : ""}${x}</u>`)
   .replace(/〔注(\d+)〕/g, '<sup class="r-nt">（注$1）</sup>');
 function rText(t, cur){
   let h = "", tb = null;
@@ -692,10 +694,10 @@ function readPassageHTML(P, ko, cur){
   const art = (t, k) => `<div class="g-article r-article${doc ? "" : " r-prose"}">${rText(ko ? k : t, cur)}</div>`;
   let main;
   if (P.part === "ab") main = `<div class="r-ab"><span class="r-abl">A</span>${art(P.body, P.ko)}</div><div class="r-ab"><span class="r-abl">B</span>${art(P.b, P.kob)}</div>`;
-  else if (doc) main = `<div class="r-doc r-${P.kind}">${P.title ? `<h3 class="r-dt">${esc(P.title)}</h3>` : ""}${art(P.body, P.ko)}</div>`;
-  else main = `${P.title ? `<h3>${esc(P.title)}</h3>` : ""}${art(P.body, P.ko)}`;
-  const notes = !ko && (P.notes || []).length ? `<ol class="r-notes">${P.notes.map((n, i) => `<li>（注${i + 1}）${esc(n)}</li>`).join("")}</ol>` : "";
-  return `${P.intro && !ko ? `<p class="g-intro">${esc(P.intro)}</p>` : ""}${main}${notes}`;
+  else if (doc) main = `<div class="r-doc r-${P.kind}">${P.title ? `<h3 class="r-dt">${rInline(P.title)}</h3>` : ""}${art(P.body, P.ko)}</div>`;
+  else main = `${P.title ? `<h3>${rInline(P.title)}</h3>` : ""}${art(P.body, P.ko)}`;
+  const notes = !ko && (P.notes || []).length ? `<ol class="r-notes">${P.notes.map((n, i) => `<li>（注${i + 1}）${rInline(n)}</li>`).join("")}</ol>` : "";
+  return `${P.intro && !ko ? `<p class="g-intro">${rInline(P.intro)}</p>` : ""}${main}${notes}`;
 }
 function readRender(fresh){
   const it = G.list[G.n], P = readP(it.id), q = P.q[it.qi], done = G.done, body = $("gBody"), T = READ_PARTS[P.part];
@@ -754,7 +756,7 @@ function readNext(){
   if (!G.retry && G.set) REC.readSet[G.lv + "." + G.set] = {ok: G.ok, total: G.list.length, at: Date.now()};
   saveRec(); readResult();
 }
-const readStem = it => { const P = readP(it.id); return `<span class="gn-t">${READ_PARTS[P.part].ko}</span> ${esc(String(P.q[it.qi].s).replace(/\[\[|\]\]/g, ""))}`; };
+const readStem = it => { const P = readP(it.id); return `<span class="gn-t">${READ_PARTS[P.part].ko}</span> ${esc(rPlain(P.q[it.qi].s).replace(/\[\[|\]\]/g, ""))}`; };
 function readResult(){
   const total = G.list.length;
   $("gBar").style.width = "100%"; $("gTally").innerHTML = "";
