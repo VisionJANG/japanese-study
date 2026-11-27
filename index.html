@@ -744,7 +744,8 @@
   .g-exp{padding:13px 15px 14px; border-radius:3px 3px 6px 3px; background:#FFF6C9; color:#3D372D; transform:rotate(-.4deg);
     box-shadow:0 6px 14px -8px rgba(80,70,30,.35)}
   .g-exp b{display:block; font-size:12.5px; font-weight:700; color:#8A6D12; margin-bottom:3px}
-  .g-exp p{margin:0; font-size:14px; line-height:1.6; word-break:keep-all}
+  .g-exp p{margin:0; font-size:14px; line-height:1.6; word-break:keep-all; overflow-wrap:anywhere}
+  .g-exp .ja{word-break:normal; line-break:strict}
   .g-next, .g-check{flex:none; height:52px}
 
   /* 문장 만들기: 빈칸(★)과 조각 */
@@ -823,6 +824,62 @@
   .g-wrong li u{text-decoration:none; border-bottom:2px solid var(--ok); font-weight:600}
   .g-wrong li i{font-style:normal; color:var(--ink-3); font-size:13px}
   .g-acts{display:flex; flex-direction:column; gap:10px}
+
+
+  /* ================= 독해 ================= */
+  .pt-area.r{background:#EEE6FF; color:#6A3FD6}
+  .r-sets{display:grid; grid-template-columns:repeat(2, 1fr); gap:12px}
+  .compact .r-sets{grid-template-columns:repeat(5, 1fr)}
+  .wide .r-sets{grid-template-columns:repeat(5, 1fr); gap:14px}
+  .r-set{position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:4px; padding:22px 14px 13px; border:0; border-radius:4px 4px 10px 10px;
+    font:inherit; text-align:left; color:var(--ink); cursor:pointer; background:#fff; overflow:hidden;
+    box-shadow:0 0 0 1px #E2E6ED, 0 6px 12px -8px rgba(20,30,50,.3); transition:transform .12s}
+  .r-set::before{content:""; position:absolute; inset:0 0 auto 0; height:8px; background:var(--p)}
+  .r-set:active{transform:scale(.97)}
+  .r-set .rs-no{display:flex; align-items:baseline; gap:5px; font-size:26px; font-weight:800; letter-spacing:-.02em; color:var(--d)}
+  .r-set .rs-no small{font-size:10.5px; font-weight:800; letter-spacing:.08em; color:var(--ink-3)}
+  .r-set .rs-m{font-size:12px; font-weight:600; color:var(--ink-3)}
+  .r-set .rs-r{position:relative; width:100%; margin-top:6px; padding-top:8px; border-top:1.5px dashed #E1E6EE; font-size:12px; font-weight:600; color:var(--ink-3)}
+  .r-set .rs-r b{font-size:16px; font-weight:800; color:var(--ink)}
+  .r-set .rs-r i{position:absolute; left:0; bottom:-6px; height:3px; width:var(--w); border-radius:2px; background:var(--d); opacity:.55}
+  .r-set.done .rs-r{color:var(--ink-2)}
+
+  .g-read .r-card{gap:10px}
+  .g-read .q-type{flex-wrap:wrap}
+  .r-trb{margin-left:auto; height:28px; padding:0 11px; border:1.5px solid #CDB8FF; border-radius:99px; background:#F6F1FF; color:#6A3FD6;
+    font:700 12.5px/1 "IBM Plex Sans KR"; cursor:pointer; align-self:center}
+  .r-card.is-tr .r-trb{background:#6A3FD6; border-color:#6A3FD6; color:#fff}
+  .r-article{font-size:16px; line-height:1.95; word-break:normal; overflow-wrap:anywhere}
+  .r-article p{margin:0}
+  .r-article p.sp{height:.6em}
+  .r-card.is-tr .r-article{font-family:"IBM Plex Sans KR"; font-size:15px; line-height:1.8; color:#2B2F3A; word-break:keep-all}
+  .r-card.is-tr .r-tbl td, .r-card.is-tr .r-tbl th{font-family:"IBM Plex Sans KR"}
+  .r-doc{padding:14px 16px 16px; border-radius:2px; background:#FFFEFA; box-shadow:0 0 0 1px #DCD8CC, 2px 3px 0 #ECE8DC}
+  .r-doc .r-article{font-size:15.5px; line-height:1.85}
+  .r-dt{margin:0 0 8px !important; padding-bottom:8px; border-bottom:1.5px solid #E4E0D4; font-family:"Klee One"; font-size:16.5px !important; text-align:center}
+  .r-mail .r-dt, .r-memo .r-dt, .r-letter .r-dt{text-align:left}
+  .r-ul{text-decoration:none; border-bottom:1.5px solid var(--ink); padding-bottom:1px}
+  .r-ul i{font-style:normal; margin-right:2px; font-family:"IBM Plex Sans KR"; font-size:.85em; font-weight:700}
+  .r-ul.cur{background:linear-gradient(transparent 55%, #FFE066 55%); border-bottom-color:var(--brand)}
+  .r-nt{font-family:"IBM Plex Sans KR"; font-size:.55em; font-weight:600; color:var(--ink-3); vertical-align:super; line-height:0}
+  .r-notes{list-style:none; margin:2px 0 0; padding:8px 0 0; border-top:1.5px dashed #E1E6EE; font-size:12.5px; line-height:1.6; color:var(--ink-2)}
+  .r-tbl{margin:6px 0 8px; overflow-x:auto; scrollbar-width:none}
+  .r-tbl table{border-collapse:collapse; width:100%; font-size:13.5px; line-height:1.5}
+  .r-tbl th, .r-tbl td{padding:5px 8px; border:1px solid #CFCAB9; vertical-align:top; text-align:left}
+  .r-tbl th{background:#F3F0E6; font-weight:700; white-space:nowrap}
+  .r-ab{position:relative; padding:12px 14px 12px 40px; border-radius:4px; background:#FBFAF6; box-shadow:0 0 0 1px #E4E0D4}
+  .r-abl{position:absolute; left:10px; top:12px; display:grid; place-items:center; width:22px; height:22px; border:1.5px solid var(--ink-2); border-radius:3px;
+    font:800 13px/1 "IBM Plex Sans KR"; color:var(--ink)}
+  .r-q{display:flex; flex-direction:column; gap:4px; padding:12px 14px; border-radius:12px; background:#fff; box-shadow:0 0 0 1px #E2E6ED}
+  .r-q p{margin:0; font-family:"Klee One"; font-size:16px; line-height:1.7; font-weight:600}
+  .r-qof{font-size:11.5px; font-weight:700; color:#6A3FD6}
+  .r-opts .opt{min-height:0}
+  .r-opts .opt .w{font-family:"Klee One"}
+  .r-trtip{margin:0; font-size:12.5px; line-height:1.5; color:#6A3FD6; word-break:keep-all}
+  .g-read .g-right{max-height:58%}
+  .compact .r-article{font-size:14.5px}
+  .wide .r-article{font-size:17.5px}
+  .wide .r-q p{font-size:18px}
 
   /* 가로 · 아이패드: 왼쪽 문제, 오른쪽 보기 */
   .compact .g-body:not(.g-done), .wide .g-body:not(.g-done){flex-direction:row; overflow:hidden; gap:16px}

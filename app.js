@@ -36,7 +36,7 @@ const DB = {
 const REC_KEY = "jlpt-rec-v1";
 const lvMap = v => ({N5:v(),N4:v(),N3:v(),N2:v(),N1:v()});
 const emptyRec = () => ({learned:lvMap(() => []), wrong:[], learnedKo:lvMap(() => []), wrongKo:[], learnedTest:lvMap(() => []), wrongTest:[], bookPos:lvMap(() => 0), memo:{},
-                         mode:"book", ok:0, total:0, days:{}, lastLevel:"N5", gram:{}, gramOk:{}, gramWrong:{}, gramStat:{ok:0, total:0, days:{}}});
+                         mode:"book", ok:0, total:0, days:{}, lastLevel:"N5", gram:{}, gramOk:{}, gramWrong:{}, gramStat:{ok:0, total:0, days:{}}, readOk:{}, readWrong:{}, readSet:{}, readStat:{ok:0, total:0, days:{}}});
 let REC = emptyRec();
 function loadRec(d){
   const e = emptyRec(), r = Object.assign(e, d || {});
@@ -52,6 +52,9 @@ function loadRec(d){
   if (!r.gramWrong || typeof r.gramWrong !== "object") r.gramWrong = {};  // 문법 오답: "N1.form" → 아직 다시 맞히지 못한 문제 번호들
   if (!r.gramStat || typeof r.gramStat !== "object") r.gramStat = {ok:0, total:0, days:{}};  // 문법 풀이 수(단어 기록과 따로)
   if (!r.gramStat.days) r.gramStat.days = {};   // 문법: "N1.form" → 맞힌 문제 번호들        // 문법: "N1.form" → {ok, total, at}
+  ["readOk", "readWrong", "readSet"].forEach(k => { if (!r[k] || typeof r[k] !== "object") r[k] = {}; });   // 독해: 급수 → 맞힌/틀린 문제 키("N1-mid-03#1"), "N1.3" → 세트 점수
+  if (!r.readStat || typeof r.readStat !== "object") r.readStat = {ok:0, total:0, days:{}};
+  if (!r.readStat.days) r.readStat.days = {};
   return r;
 }
 try { REC = loadRec(JSON.parse(localStorage.getItem(REC_KEY) || "{}")); } catch(e) {}
@@ -102,8 +105,8 @@ $("fileWords").onchange = async e => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f) return;
   const msg = $("setupMsg"); msg.className = "setup-msg"; msg.textContent = "불러오는 중…";
-  const forGram = S.pickFor === "grammar"; S.pickFor = null;
-  const gmsg = document.getElementById("gImportMsg"), out = forGram && gmsg ? gmsg : msg;
+  const forGram = S.pickFor === "grammar", forRead = S.pickFor === "reading"; S.pickFor = null;
+  const gmsg = document.getElementById(forRead ? "rImportMsg" : "gImportMsg"), out = (forGram || forRead) && gmsg ? gmsg : msg;
   if (out !== msg){ out.className = "setup-msg"; out.textContent = "불러오는 중…"; }
   try {
     const data = JSON.parse(await f.text());
@@ -115,7 +118,15 @@ $("fileWords").onchange = async e => {
       setTimeout(() => S.words.length ? openGrammar() : show("setupView"), 600);
       return;
     }
-    if (forGram) throw new Error("문법 아님");
+    if (data && data.type === "vocabox-reading"){                 // 독해 문제 파일
+      const n = readingCount(data);
+      if (!n) throw new Error("형식");
+      await DB.set("reading", data); useReading(data);
+      out.className = "setup-msg"; out.textContent = `독해 ${n.toLocaleString()}문제를 저장했어요`;
+      setTimeout(() => S.words.length ? openRead() : show("setupView"), 600);
+      return;
+    }
+    if (forGram || forRead) throw new Error("문제 파일 아님");
     const words = Array.isArray(data) ? data : data.words;
     if (!Array.isArray(words) || !words.length || !words[0].word || !words[0].meaning_ko) throw new Error("형식");
     await DB.set("words", words);
@@ -125,7 +136,8 @@ $("fileWords").onchange = async e => {
     setTimeout(() => show("mainView"), 500);
   } catch(err){
     out.className = "setup-msg err";
-    out.textContent = forGram ? "문법 파일을 읽지 못했어요. grammar.json 파일인지 확인해 주세요."
+    out.textContent = forRead ? "독해 파일을 읽지 못했어요. reading.json 파일인지 확인해 주세요."
+                    : forGram ? "문법 파일을 읽지 못했어요. grammar.json 파일인지 확인해 주세요."
                               : "단어 파일을 읽지 못했어요. words_personal.json 파일인지 확인해 주세요.";
   }
 };
@@ -160,7 +172,7 @@ function renderHome(){
 }
 // 하단 오답노트 숫자: 지금 보고 있는 영역(어휘 / 문법)의 오답 수
 function updateNoteDot(){
-  const nw = inGrammar()
+  const nw = inRead() ? readWrongTotal() : inGrammar()
     ? LEVELS.reduce((a, lv) => a + GRAM_KEYS.reduce((b, t) => b + gramWrongItems(lv, t).length, 0), 0)
     : Object.keys(NOTE_MODES).reduce((a, k) => a + wrongWords(k).length, 0);
   $("noteDot").textContent = nw; $("noteDot").style.display = nw ? "" : "none";
@@ -187,7 +199,7 @@ const AREAS = {
     intro:"실제 시험과 같은 세 가지 형식으로 문형을 연습해요. 풀고 나면 해석과 해설이 나와요.",
     types:[["文法形式の判断","문법 형식 판단","문장에 맞는 문형 고르기"],["文の組み立て","문장 만들기","단어를 순서대로 놓아 문장 완성하기 (★ 위치)"],
            ["文章の文法","글의 문법","글의 흐름에 맞는 표현 고르기"]]},
-  read:   {ko:"독해", jp:"読解", c:"#8B5CF6", cd:"#6A3FD6", cs:"#EEE6FF", ready:false,
+  read:   {ko:"독해", jp:"読解", c:"#8B5CF6", cd:"#6A3FD6", cs:"#EEE6FF", ready:true,
     desc:"지문을 읽고 내용을 파악해요",
     intro:"짧은 글부터 긴 글까지 읽고 내용과 필자의 생각을 파악하는 연습이에요.",
     types:[["内容理解（短文）","내용 이해 · 단문","생활·업무 관련 짧은 글"],["内容理解（中文）","내용 이해 · 중문","설명문·수필 등 중간 길이 글"],
@@ -204,6 +216,7 @@ function renderMain(){
 }
 function openArea(k){
   if (k === "grammar") return openGrammar();
+  if (k === "read") return openRead();
   const a = AREAS[k]; S.area = k;
   $("secView").innerHTML = `
     <div class="page-head"><button class="ph-back" id="secBack" aria-label="처음 화면으로">${BACK}</button>
@@ -227,7 +240,7 @@ const GRAM_TYPES = {
   text:  {jp:"文章の文法",     ko:"글의 문법",     ins:"글의 흐름에 맞게 빈칸에 들어갈 가장 알맞은 것을 고르세요."}
 };
 // 문법 문제는 앱에 들어 있지 않고, 「문법 파일 불러오기」로 받은 grammar.json을 이 기기(IndexedDB)에만 저장해 씁니다
-function useGrammar(d){ window.GRAMMAR = (d && d.levels) || {}; }
+function useGrammar(d){ window.GRAMMAR = (d && d.levels) || {}; migrateGMemo(); }
 function grammarCount(d){ let n = 0; Object.values((d && d.levels) || {}).forEach(g => { if (!g) return;
   n += (g.form || []).length + (g.build || []).length + (g.text || []).reduce((a, t) => a + ((t && t.q) || []).length, 0); }); return n; }
 function pickGrammarFile(){ S.pickFor = "grammar"; $("fileWords").click(); }
@@ -313,7 +326,7 @@ function gramItem(){
   else G.q = gramData(G.lv, "form")[it.i];
   gramRender();
 }
-const RUBY_LV = ["N5", "N4", "N3"];                       // 실제 시험처럼 N3 이하만 후리가나
+const RUBY_LV = ["N5", "N4", "N3", "N2", "N1"];           // 모든 급수 후리가나
 // 대화문: 줄 맨 앞의 화자 이름 뒤에 「：」를 넣어 구분 (A「…」 → A：「…」, （電話で）店員「…」 → （電話で）店員：「…」)
 const SPK = /^((?:（[^）\n]*）)?)((?:\{[^{}|]+\|[^{}]*\}|[^\s「」にはがをとでも{}（）：]){1,4})「/;
 const speaker = t => String(t).split("\n").map(l => l.replace(SPK, "$1$2\uE000「")).join("\n");
@@ -419,13 +432,22 @@ function gramResult(){
   $("gAgain").onclick = () => startGram(G.lv, G.t);
   $("gHome").onclick = () => openGrammar(G.lv);
 }
-$("gBack").onclick = () => openGrammar(G ? G.lv : undefined);
+$("gBack").onclick = () => G && G.t === "read" ? openRead(G.lv) : openGrammar(G ? G.lv : undefined);
 
 /* ---------- 문법장: 단어장과 같은 카드 (형광펜 예문 + 문형 뜻 + 해석, 외웠어요 · 다시 확인) ---------- */
 const gramMeaning = q => q.m || ((String(q.e || "").match(/[‘'"“]([^’'"”]+)[’'"”]/) || [])[1]) || "";
 // 외웠어요 기록은 문형+예문 내용으로 구분 (문법 파일을 바꿔도 같은 문제면 그대로 유지)
 const gHash = t => { let h = 5381; for (const c of String(t)) h = ((h << 5) + h + c.codePointAt(0)) | 0; return (h >>> 0).toString(36); };
-const gMemoKey = (lv, q) => lv + ":" + gHash((q.g || "") + "|" + q.s);
+const gPlain = t => String(t).replace(/\{([^{}|]+)\|[^{}]*\}/g, "$1");
+const gMemoKey = (lv, q) => lv + ":" + gHash((q.g || "") + "|" + gPlain(q.s));   // 후리가나가 바뀌어도 외운 기록 유지
+// 예전 키(후리가나 표기까지 넣어 계산)로 저장된 외운 기록을 새 키로 옮김
+function migrateGMemo(){
+  const M = REC.gmemo; if (!M) return; let moved = false;
+  LEVELS.forEach(lv => gramData(lv, "form").forEach(q => {
+    const old = lv + ":" + gHash((q.g || "") + "|" + q.s), k = gMemoKey(lv, q);
+    if (old !== k && M[old]){ if (!M[k]) M[k] = M[old]; delete M[old]; moved = true; } }));
+  if (moved) saveRec();
+}
 const gIsDue = k => { const m = (REC.gmemo || {})[k]; return !!m && m.s < MEMO_DAYS.length && Date.now() - m.t >= MEMO_DAYS[m.s] * DAY; };
 const gMemoCount = lv => gramData(lv, "form").filter(q => (REC.gmemo || {})[gMemoKey(lv, q)]).length;
 function startGramBook(lv, again){
@@ -568,6 +590,240 @@ function renderGramStats(){
 
 
 
+/* ================= 독해 (読解) ================= */
+// 독해 문제도 앱에 들어 있지 않고, reading.json을 불러와 이 기기(IndexedDB)에만 저장해 씁니다
+const READ_ORDER = ["short", "mid", "long", "ab", "opinion", "info"];
+const READ_PARTS = {
+  short:  {jp:"内容理解（短文）", ko:"단문",      ins:"글을 읽고 질문에 가장 알맞은 답을 고르세요.", n:5},
+  mid:    {jp:"内容理解（中文）", ko:"중문",      ins:"글을 읽고 질문에 가장 알맞은 답을 고르세요.", n:2},
+  long:   {jp:"内容理解（長文）", ko:"장문",      ins:"긴 글을 읽고 질문에 가장 알맞은 답을 고르세요.", n:1},
+  ab:     {jp:"統合理解",         ko:"통합 이해", ins:"A와 B 두 글을 읽고 질문에 가장 알맞은 답을 고르세요.", n:1},
+  opinion:{jp:"主張理解",         ko:"주장 이해", ins:"글을 읽고 필자의 생각에 가장 알맞은 답을 고르세요.", n:1},
+  info:   {jp:"情報検索",         ko:"정보 검색", ins:"안내문을 읽고 조건에 맞는 답을 고르세요.", n:2}
+};
+const READ_DESC = {short:"생활·업무 관련 짧은 글", mid:"설명문·수필 등 중간 길이 글", long:"긴 글의 요지와 필자의 생각",
+                   ab:"두 글을 비교하며 읽기", opinion:"논리적인 글에서 주장 파악하기", info:"광고·안내문에서 필요한 정보 찾기"};
+let RD_IDX = null;
+function useReading(d){ window.READING = (d && d.levels) || {}; RD_IDX = null; }
+function readingCount(d){ let n = 0; Object.values((d && d.levels) || {}).forEach(L => ((L && L.passages) || []).forEach(p => n += ((p && p.q) || []).length)); return n; }
+function pickReadingFile(){ S.pickFor = "reading"; $("fileWords").click(); }
+const readLv = lv => (window.READING || {})[lv] || {passages: [], sets: []};
+const readP = id => { if (!RD_IDX){ RD_IDX = {}; Object.values(window.READING || {}).forEach(L => ((L && L.passages) || []).forEach(p => RD_IDX[p.id] = p)); } return RD_IDX[id]; };
+const readReady = lv => readLv(lv).passages.length > 0;
+const readParts = lv => READ_ORDER.filter(p => readLv(lv).passages.some(x => x.part === p));
+const readQs = (lv, part) => readLv(lv).passages.filter(p => !part || p.part === part).flatMap(p => p.q.map((_, qi) => ({id: p.id, qi})));
+const rKey = it => it.id + "#" + it.qi;
+const readSolved = lv => new Set(REC.readOk[lv] || []);
+const readPassDone = (lv, p) => { const ok = readSolved(lv); return p.q.every((_, qi) => ok.has(p.id + "#" + qi)); };
+
+function openRead(lv){
+  const a = AREAS.read; S.area = "read";
+  const top = `<div class="page-head"><button class="ph-back" id="secBack" aria-label="처음 화면으로">${BACK}</button>
+      <div class="ph-t"><span class="ph-jp">${a.jp}</span><h1>${a.ko}</h1></div></div>`;
+  if (!LEVELS.some(readReady)){
+    $("secView").innerHTML = top + `<p class="sv-desc">${a.intro}</p>
+      <div class="g-import r-import"><b>독해 문제 파일을 불러와 주세요</b>
+        <p>reading.json 파일을 「파일」 앱에 저장해 두고 아래 버튼으로 고르면 돼요. 문제는 이 기기 안에만 저장되고, 다음부터는 바로 시작해요.</p>
+        <button class="btn primary" id="rImport">독해 파일 불러오기</button><div class="setup-msg" id="rImportMsg"></div></div>`;
+    $("secBack").onclick = () => show("mainView");
+    $("rImport").onclick = pickReadingFile;
+    return show("secView");
+  }
+  lv = lv || (readReady(REC.readLv) ? REC.readLv : LEVELS.slice().reverse().find(readReady) || "N1");
+  if (REC.readLv !== lv){ REC.readLv = lv; saveRec(); }
+  const rm = REC.readMode === "part" ? "part" : "set", L = readLv(lv), ok = readSolved(lv);
+  let h = top + `
+    <nav class="modes g-modes r-modes" aria-label="푸는 방법"><button data-m="set" class="${rm === "set" ? "on" : ""}"><span>실전 세트</span></button><button data-m="part" class="${rm === "part" ? "on" : ""}"><span>유형별</span></button></nav>
+    <p class="mode-desc">${rm === "set" ? "실제 시험 독해 파트 1회분을 순서대로 풀어요. 지문을 다 풀면 번역을 볼 수 있어요." : "원하는 유형만 골라 연습해요. 아직 못 맞힌 지문부터 나와요."}</p>
+    <div class="sv-lv g-lv">${LEVELS.map(l => `<button type="button" data-lv="${l}" class="${l === lv ? "on" : ""}" ${readReady(l) ? "" : "disabled"}
+      style="--p:${LV[l].p}; --d:${LV[l].d}"><b>${l}</b>${readReady(l) ? "" : "<small>준비 중</small>"}</button>`).join("")}</div>`;
+  if (rm === "set"){
+    h += `<div class="sv-h">세트</div><div class="r-sets">${(L.sets || []).map((ids, i) => {
+      const qs = ids.reduce((n, id) => n + ((readP(id) || {}).q || []).length, 0), r = (REC.readSet || {})[lv + "." + (i + 1)];
+      const pct = r ? Math.round(r.ok / r.total * 100) : 0;
+      return `<button type="button" class="r-set${r ? " done" : ""}" data-s="${i}" style="--p:${LV[lv].p}; --d:${LV[lv].d}">
+        <span class="rs-no"><small>SET</small>${i + 1}</span><span class="rs-m">지문 ${ids.length} · ${qs}문제</span>
+        <span class="rs-r">${r ? `<b>${r.ok}</b>/${r.total}<i style="--w:${pct}%"></i>` : "아직 안 풀었어요"}</span></button>`; }).join("")}</div>`;
+  } else {
+    h += `<div class="sv-h">문제 유형</div><div class="types" style="--cs:${a.cs}; --cd:${a.cd}">${readParts(lv).map((p, i) => {
+      const T = READ_PARTS[p], ps = L.passages.filter(x => x.part === p), qs = ps.reduce((n, x) => n + x.q.length, 0);
+      const solved = ps.reduce((n, x) => n + x.q.filter((_, qi) => ok.has(x.id + "#" + qi)).length, 0);
+      return `<button type="button" class="type g-type r-type" data-p="${p}"><span class="no">${i + 1}</span>
+        <div class="tx"><i>${T.jp}</i><b>${T.ko}</b><span>${READ_DESC[p]}</span></div>
+        <span class="g-meta"><b>지문 ${ps.length}</b><em>맞힘 ${solved}/${qs}</em></span><span class="g-go">${GO}</span></button>`; }).join("")}</div>`;
+  }
+  $("secView").innerHTML = h;
+  $("secBack").onclick = () => show("mainView");
+  $("secView").querySelectorAll(".r-modes button").forEach(b => b.onclick = () => { REC.readMode = b.dataset.m; saveRec(); openRead(lv); });
+  $("secView").querySelectorAll(".g-lv button").forEach(b => b.onclick = () => openRead(b.dataset.lv));
+  $("secView").querySelectorAll(".r-set").forEach(b => b.onclick = () => startReadSet(lv, +b.dataset.s));
+  $("secView").querySelectorAll(".r-type").forEach(b => b.onclick = () => startReadPart(lv, b.dataset.p));
+  show("secView");
+}
+function startReadSet(lv, si){
+  const ids = (readLv(lv).sets || [])[si] || [];
+  startRead(lv, ids.flatMap(id => (readP(id) || {q: []}).q.map((_, qi) => ({id, qi}))), {title: `세트 ${si + 1}`, set: si + 1});
+}
+function startReadPart(lv, part){
+  const ps = readLv(lv).passages.filter(p => p.part === part);
+  const pick = shuffle(ps.filter(p => !readPassDone(lv, p))).concat(shuffle(ps.filter(p => readPassDone(lv, p)))).slice(0, READ_PARTS[part].n);
+  startRead(lv, pick.flatMap(p => p.q.map((_, qi) => ({id: p.id, qi}))), {title: READ_PARTS[part].ko, part});
+}
+function startRead(lv, list, meta){
+  if (!list.length) return alertBox("풀 문제가 없어요");
+  G = Object.assign({t: "read", lv, list, n: 0, ok: 0, wrong: [], tr: false}, meta || {});
+  readItem(); show("gramView");
+}
+function readItem(){ G.done = false; G.picked = -1; G.ord = [0, 1, 2, 3]; readRender(true); }
+// 본문 표기: [[①밑줄]] · 〔注1〕 · | 표 |
+const rInline = (s, cur) => esc(s).replace(/\[\[([①-⑩]?)([\s\S]+?)\]\]/g, (m, n, x) => `<u class="r-ul${cur && n === cur ? " cur" : ""}">${n ? `<i>${n}</i>` : ""}${x}</u>`)
+  .replace(/〔注(\d+)〕/g, '<sup class="r-nt">（注$1）</sup>');
+function rText(t, cur){
+  let h = "", tb = null;
+  const flush = () => { if (!tb) return; h += `<div class="r-tbl"><table>${tb.map((r, i) => `<tr>${r.map(c => i ? `<td>${c}</td>` : `<th>${c}</th>`).join("")}</tr>`).join("")}</table></div>`; tb = null; };
+  String(t || "").split("\n").forEach(l => {
+    if (/^\|.*\|$/.test(l.trim())){ (tb = tb || []).push(l.trim().slice(1, -1).split("|").map(c => rInline(c.trim(), cur))); return; }
+    flush(); h += l.trim() ? `<p${/^　/.test(l) ? ' class="pi"' : ""}>${rInline(l, cur)}</p>` : `<p class="sp"></p>`; });
+  flush(); return h;
+}
+const RD_DOC = ["memo", "mail", "notice", "letter", "info"];
+function readPassageHTML(P, ko, cur){
+  const T = READ_PARTS[P.part], doc = RD_DOC.includes(P.kind);
+  const art = (t, k) => `<div class="g-article r-article${doc ? "" : " r-prose"}">${rText(ko ? k : t, cur)}</div>`;
+  let main;
+  if (P.part === "ab") main = `<div class="r-ab"><span class="r-abl">A</span>${art(P.body, P.ko)}</div><div class="r-ab"><span class="r-abl">B</span>${art(P.b, P.kob)}</div>`;
+  else if (doc) main = `<div class="r-doc r-${P.kind}">${P.title ? `<h3 class="r-dt">${esc(P.title)}</h3>` : ""}${art(P.body, P.ko)}</div>`;
+  else main = `${P.title ? `<h3>${esc(P.title)}</h3>` : ""}${art(P.body, P.ko)}`;
+  const notes = !ko && (P.notes || []).length ? `<ol class="r-notes">${P.notes.map((n, i) => `<li>（注${i + 1}）${esc(n)}</li>`).join("")}</ol>` : "";
+  return `${P.intro && !ko ? `<p class="g-intro">${esc(P.intro)}</p>` : ""}${main}${notes}`;
+}
+function readRender(fresh){
+  const it = G.list[G.n], P = readP(it.id), q = P.q[it.qi], done = G.done, body = $("gBody"), T = READ_PARTS[P.part];
+  const nx = G.list[G.n + 1], lastOfP = !nx || nx.id !== it.id;
+  $("gTitle").textContent = `${G.lv} · ${G.title}`;
+  $("gTally").innerHTML = `<span>${G.n + 1}<small> / ${G.list.length}</small></span>`;
+  $("gBar").style.width = ((G.n + (done ? 1 : 0)) / G.list.length * 100) + "%";
+  body.className = "g-body g-text g-read";
+  const cur = ((q.s || "").match(/^[①-⑩]/) || [])[0] || "";
+  const canTr = done && lastOfP && P.ko;
+  if (!canTr) G.tr = false;
+  const qno = P.q.length > 1 ? `<span class="r-qof">질문 ${it.qi + 1} / ${P.q.length}</span>` : "";
+  const left = `<div class="q-card g-card g-passage r-card${G.tr ? " is-tr" : ""}"><span class="hole"></span><span class="chip">${G.lv}</span>
+      <div class="q-type"><b>${T.jp}</b><span>${T.ko}</span>${canTr ? `<button type="button" class="r-trb" id="rTr">${G.tr ? "원문 보기" : "번역 보기"}</button>` : ""}</div>
+      ${G.tr ? "" : `<p class="g-ins">${T.ins}</p>`}
+      ${readPassageHTML(P, G.tr, cur)}</div>`;
+  let right = `<div class="r-q">${qno}<p>${rInline(q.s, cur)}</p></div>
+    <div class="q-opts g-opts sent-opts r-opts">${q.o.map((o, i) => { const cls = !done ? "" : i === q.a ? "right" : i === G.picked ? "wrong" : "dim";
+      return `<button type="button" class="opt ${cls}" data-i="${i}" ${done ? "disabled" : ""}><span class="no">${i + 1}</span><span class="tx"><span class="w">${rInline(o)}</span></span></button>`; }).join("")}</div>`;
+  if (done){
+    const last = G.n === G.list.length - 1;
+    right += `<div class="g-exp"><b>해설</b><p>${jaWrap(q.e)}</p></div>
+      ${canTr && !G.tr ? `<p class="r-trtip">이 지문의 질문을 다 풀었어요. 왼쪽 위 「번역 보기」로 한국어 번역을 볼 수 있어요.</p>` : ""}
+      <button class="btn primary g-next" id="gNext">${last ? "결과 보기" : lastOfP ? "다음 지문" : "다음 질문"}</button>`;
+  }
+  const keepL = !fresh && body.querySelector(".g-left") ? body.querySelector(".g-left").scrollTop : 0;
+  body.innerHTML = `<div class="g-left">${left}</div><div class="g-right">${right}</div>`;
+  const L = body.querySelector(".g-left"); L.scrollTop = keepL;
+  body.querySelectorAll(".r-opts .opt").forEach(b => b.onclick = () => readAnswer(+b.dataset.i));
+  if ($("rTr")) $("rTr").onclick = () => { G.tr = !G.tr; readRender(); body.querySelector(".g-left").scrollTop = 0; body.scrollTop = 0; };
+  if ($("gNext")) $("gNext").onclick = readNext;
+  const u = cur && body.querySelector(".r-ul.cur");
+  if (u && fresh) requestAnimationFrame(() => { if (!u.isConnected) return; const y = u.getBoundingClientRect().top - L.getBoundingClientRect().top;
+    if (L.scrollHeight > L.clientHeight) L.scrollTo({top: Math.max(0, L.scrollTop + y - L.clientHeight * .35), behavior: "smooth"}); });
+  if (done) requestAnimationFrame(() => { const r = body.querySelector(".g-right"); if (r) r.scrollTo({top: r.scrollHeight, behavior: "smooth"});
+    if (S.mode === "vertical") body.scrollTo({top: body.scrollHeight, behavior: "smooth"}); });
+}
+// 한국어 해설 속 일본어 인용은 글자 단위로 줄바꿈 (keep-all 때문에 칸을 넘치지 않게)
+const jaWrap = t => esc(t).replace(/[^\s\uAC00-\uD7A3]*[\u3040-\u30FF\u4E00-\u9FFF][^\s\uAC00-\uD7A3]*/g, m => `<span class="ja">${m}</span>`);
+function readAnswer(i){
+  if (G.done) return;
+  const it = G.list[G.n], q = readP(it.id).q[it.qi], right = i === q.a, k = rKey(it), lv = G.lv;
+  G.done = true; G.picked = i;
+  REC.readWrong[lv] = (REC.readWrong[lv] || []).filter(x => x !== k);
+  if (right){ G.ok++; REC.readOk[lv] = REC.readOk[lv] || []; if (!REC.readOk[lv].includes(k)) REC.readOk[lv].push(k); }
+  else { G.wrong.push(it); REC.readWrong[lv].push(k); }
+  const st = REC.readStat, d = today(); st.days[d] = (st.days[d] || 0) + 1; st.total++; if (right) st.ok++; saveRec();
+  readRender();
+}
+function readNext(){
+  const prev = G.list[G.n];
+  if (G.n < G.list.length - 1){ G.n++; if (G.list[G.n].id !== prev.id) G.tr = false;
+    readItem(); if (G.list[G.n].id !== prev.id){ const l = $("gBody").querySelector(".g-left"); if (l) l.scrollTop = 0; $("gBody").scrollTop = 0; }
+    else if (S.mode === "vertical") $("gBody").scrollTop = 0;
+    return; }
+  if (!G.retry && G.set) REC.readSet[G.lv + "." + G.set] = {ok: G.ok, total: G.list.length, at: Date.now()};
+  saveRec(); readResult();
+}
+const readStem = it => { const P = readP(it.id); return `<span class="gn-t">${READ_PARTS[P.part].ko}</span> ${esc(String(P.q[it.qi].s).replace(/\[\[|\]\]/g, ""))}`; };
+function readResult(){
+  const total = G.list.length;
+  $("gBar").style.width = "100%"; $("gTally").innerHTML = "";
+  $("gBody").className = "g-body g-done";
+  const nextSet = G.set && (readLv(G.lv).sets || [])[G.set] ? G.set : null;
+  $("gBody").innerHTML = `<div class="g-result">
+      <div class="g-score"><span>読解 · ${esc(G.title)}</span><b>${G.ok}<small> / ${total}</small></b><p>${G.ok === total ? "전부 맞혔어요" : `${total - G.ok}문제를 틀렸어요`}</p></div>
+      ${G.wrong.length ? `<h3>틀린 문제</h3><ul class="g-wrong">${G.wrong.map(it => `<li>${readStem(it)}</li>`).join("")}</ul>` : ""}
+      <div class="g-acts">${G.wrong.length ? `<button class="btn primary" id="gRetry">틀린 문제만 다시 풀기</button>` : ""}
+        ${G.retry ? "" : `<button class="btn ${G.wrong.length ? "ghost" : "primary"}" id="gAgain">${G.set ? (nextSet ? `세트 ${nextSet + 1} 풀기` : "세트 다시 풀기") : "다음 지문 풀기"}</button>`}
+        <button class="btn ghost" id="gHome">${G.set ? "세트 고르기" : "유형 고르기"}</button></div></div>`;
+  const g = G;
+  if ($("gRetry")) $("gRetry").onclick = () => startRead(g.lv, g.wrong.slice(), {title: g.title + " · 다시", retry: true});
+  if ($("gAgain")) $("gAgain").onclick = () => g.set ? startReadSet(g.lv, nextSet != null ? nextSet : g.set - 1) : startReadPart(g.lv, g.part);
+  $("gHome").onclick = () => openRead(g.lv);
+}
+
+/* ---------- 독해 오답노트 · 기록 ---------- */
+const readOrderOf = lv => { const o = {}; readLv(lv).passages.forEach((p, i) => o[p.id] = i); return o; };
+function readWrongItems(lv){
+  const o = readOrderOf(lv);
+  return (REC.readWrong[lv] || []).map(k => { const m = /^(.*)#(\d+)$/.exec(k); return m && {id: m[1], qi: +m[2]}; })
+    .filter(it => it && o[it.id] != null && readP(it.id).q[it.qi]).sort((a, b) => o[a.id] - o[b.id] || a.qi - b.qi);
+}
+const readWrongTotal = () => LEVELS.reduce((n, lv) => n + readWrongItems(lv).length, 0);
+function renderReadNote(){
+  let h = `<div class="page-title">오답노트${areaTag("read")}</div>`;
+  if (!readWrongTotal()) h += `<div class="panel empty">틀린 독해 문제가 여기에 모여요.<br>다시 맞히면 자동으로 빠져요.</div>`;
+  else {
+    h += `<p class="note-tip">급수마다 「다시 풀기」를 누르면 그 급수의 틀린 문제만 지문과 함께 나와요. 맞히면 여기서 빠져요.</p>`;
+    LEVELS.forEach(lv => { const list = readWrongItems(lv); if (!list.length) return;
+      h += `<div class="panel"><h3><span class="chip-lv" ${lvChip(lv)}>${lv}</span>독해<small style="color:var(--ink-3);font-weight:500">${list.length}문제</small>
+        <button class="gn-go rn-go" data-lv="${lv}">다시 풀기</button></h3>
+        ${list.slice(0, 30).map(it => `<div class="gn-row">${readStem(it)}</div>`).join("")}
+        ${list.length > 30 ? `<p class="note-tip" style="margin:8px 0 0">외 ${list.length - 30}문제</p>` : ""}</div>`; });
+  }
+  $("noteView").innerHTML = h;
+  document.querySelectorAll(".rn-go").forEach(b => b.onclick = () => startRead(b.dataset.lv, readWrongItems(b.dataset.lv), {title: "오답노트", retry: true}));
+}
+function renderReadStats(){
+  const st = REC.readStat, acc = st.total ? Math.round(st.ok / st.total * 100) : 0;
+  const solvedOf = lv => { const ok = readSolved(lv); return readQs(lv).filter(it => ok.has(rKey(it))).length; };
+  const solved = LEVELS.reduce((n, lv) => n + solvedOf(lv), 0);
+  const days = [], names = ["일","월","화","수","목","금","토"];
+  for (let i = 6; i >= 0; i--){
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const k = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+    days.push({n: st.days[k] || 0, label: i === 0 ? "오늘" : names[d.getDay()]});
+  }
+  const max = Math.max(20, ...days.map(d => d.n));
+  const lvRows = LEVELS.filter(readReady).map(lv => {
+    const t = readQs(lv).length || 1, n = solvedOf(lv), sets = readLv(lv).sets || [];
+    const done = sets.map((_, i) => (REC.readSet || {})[lv + "." + (i + 1)]).filter(Boolean);
+    return `<div class="lvrow" style="--lv-strong:${LV[lv].s}"><b>${lv}</b><div class="meter"><i style="width:${n / t * 100}%"></i></div><span>${n.toLocaleString()} / ${t.toLocaleString()}</span></div>
+      <div class="g-typerow"><span>푼 세트 <b>${done.length}</b>/${sets.length}</span>${done.length ? `<span>세트 평균 <b>${Math.round(done.reduce((a, r) => a + r.ok / r.total, 0) / done.length * 100)}%</b></span>` : ""}</div>`; }).join("");
+  $("statsView").innerHTML = `<div class="page-title">기록${areaTag("read")}</div>
+    <div class="tiles">
+      <div class="tile"><b>${st.days[today()] || 0}</b><span>오늘 푼 문제</span></div>
+      <div class="tile"><b>${solved.toLocaleString()}</b><span>맞힌 문제</span></div>
+      <div class="tile"><b>${acc}%</b><span>정답률</span></div>
+    </div>
+    <div class="panel"><h3>최근 7일</h3><div class="week">${days.map((d, i) =>
+      `<div class="${i === 6 ? "now" : ""}"><i style="height:${d.n / max * 100}%"></i><span>${d.label}</span></div>`).join("")}</div></div>
+    <div class="panel"><h3>급수별 진도</h3>${lvRows || `<p class="note-tip" style="margin:4px 0">독해 파일을 불러오면 급수별 진도가 표시돼요.</p>`}</div>
+    ${dataPanel()}`;
+  bindDataPanel();
+}
+
+
 /* ================= 오답노트 (일본어 쓰기 / 뜻 쓰기 따로) ================= */
 const wrongWords = (qm = "jp") => REC[wrongKey(qm)].map(id => S.byId[id]).filter(Boolean);
 const lvChip = lv => `style="background:${LV[lv].c};color:${LV[lv].d}"`;
@@ -576,9 +832,11 @@ function rowHTML(w){
     <div class="m">${esc(w.meaning_ko)}<small>${esc(w.pos || "")}</small></div></div>`;
 }
 const inGrammar = () => S.lastStudy === "secView" && S.area === "grammar";
-const areaTag = g => `<span class="pt-area${g ? " g" : ""}">${g ? "문법" : "단어"}</span>`;
+const inRead = () => S.lastStudy === "secView" && S.area === "read";
+const areaTag = g => g === "read" ? `<span class="pt-area r">독해</span>` : `<span class="pt-area${g ? " g" : ""}">${g ? "문법" : "단어"}</span>`;
 function renderNote(){
   if (inGrammar()) return renderGramNote();
+  if (inRead()) return renderReadNote();
   const nm = S.noteMode || (NOTE_MODES[REC.mode] ? REC.mode : "jp");
   const ws = wrongWords(nm);
   let h = `<div class="page-title">오답노트${areaTag(false)}</div>
@@ -605,16 +863,18 @@ const dataPanel = () => `<div class="panel"><h3>데이터</h3>
         <button class="btn ghost" id="bkSave">학습 기록 백업</button>
         <button class="btn ghost" id="bkLoad">백업 불러오기</button>
       </div>
-      <div class="data-row"><button class="btn ghost" id="wordsReload">단어 파일 다시 불러오기</button><button class="btn ghost" id="gramReload">문법 파일 불러오기</button></div>
-      <p class="data-note">단어·문법 문제와 학습 기록은 이 iPhone 안에만 저장돼요. 홈 화면에서 앱을 삭제하면 함께 지워지니, 가끔 백업해 두세요.</p>
+      <div class="data-row"><button class="btn ghost" id="wordsReload">단어 파일 다시 불러오기</button><button class="btn ghost" id="gramReload">문법 파일 불러오기</button><button class="btn ghost" id="readReload">독해 파일 불러오기</button></div>
+      <p class="data-note">단어·문법·독해 문제와 학습 기록은 이 iPhone 안에만 저장돼요. 홈 화면에서 앱을 삭제하면 함께 지워지니, 가끔 백업해 두세요.</p>
     </div>`;
 function bindDataPanel(){
   $("bkSave").onclick = saveBackup;
   $("bkLoad").onclick = () => $("fileBackup").click();
   $("wordsReload").onclick = () => { $("setupMsg").textContent = ""; show("setupView"); };
-  $("gramReload").onclick = () => { openGrammar(); pickGrammarFile(); };}
+  $("gramReload").onclick = () => { openGrammar(); pickGrammarFile(); };
+  $("readReload").onclick = () => { openRead(); pickReadingFile(); };}
 function renderStats(){
   if (inGrammar()) return renderGramStats();
+  if (inRead()) return renderReadStats();
   const learned = LEVELS.reduce((a, lv) => a + learnedCount(lv), 0);
   const acc = REC.total ? Math.round(REC.ok / REC.total * 100) : 0;
   const days = [], names = ["일","월","화","수","목","금","토"];
@@ -1455,6 +1715,9 @@ function renderResult(){
   let gram = null;
   try { gram = await DB.get("grammar"); } catch(_) {}
   if (gram) useGrammar(gram);
+  let reading = null;
+  try { reading = await DB.get("reading"); } catch(_) {}
+  if (reading) useReading(reading);
   let words = null;
   try { words = await DB.get("words"); } catch(_) {}
   if (words && words.length){ useWords(words); show("mainView"); }
